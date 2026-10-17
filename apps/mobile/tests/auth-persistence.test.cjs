@@ -1,0 +1,56 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const Module = require('node:module');
+// Exercise the installed Firebase React Native SDK and our actual initializer.
+// Storage and HTTP are test doubles; this never contacts a real Firebase account.
+const repo = path.resolve(__dirname, '../../..');
+const ts = require(path.join(repo, 'node_modules/typescript'));
+const { initializeApp, deleteApp } = require(path.join(repo, 'node_modules/firebase/app'));
+const rnAuth = require(path.join(repo, 'node_modules/@firebase/auth/dist/rn/index.js'));
+const values = new Map();
+const storage = { async setItem(k,v) { values.set(k,v); }, async getItem(k) { return values.get(k) ?? null; }, async removeItem(k) { values.delete(k); } };
+const filename = path.join(repo, 'apps/mobile/lib/firebaseAuth.native.ts');
+const code = ts.transpileModule(fs.readFileSync(filename,'utf8'), { compilerOptions: { module:ts.ModuleKind.CommonJS, esModuleInterop:true } }).outputText;
+const loaded = new Module(filename, module);
+loaded.filename = filename;
+loaded.paths = Module._nodeModulePaths(path.dirname(filename));
+const normalRequire = loaded.require.bind(loaded);
+loaded.require = (id) => id === '@react-native-async-storage/async-storage' ? storage : id === 'firebase/auth' ? rnAuth : normalRequire(id);
+loaded._compile(code, filename);
+const { getFirebaseAuth } = loaded.exports;
+const jwt = [Buffer.from(JSON.stringify({alg:'none'})).toString('base64url'), Buffer.from(JSON.stringify({sub:'test-only-user',iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'), 'test'].join('.');
+global.fetch = async (url) => {
+  assert.match(String(url), /^https:\/\/identitytoolkit.googleapis.com\//);
+  const data = String(url).includes('accounts:lookup') ? {users:[{localId:'test-only-user',email:'test@example.invalid',emailVerified:false,providerUserInfo:[]}]} : {localId:'test-only-user',email:'test@example.invalid',idToken:jwt,refreshToken:'test-only-refresh',expiresIn:'3600'};
+  return {ok:true, status:200, json:async()=>data};
+};
+const config = {apiKey:'test-only-api-key',projectId:'test-only-project'};
+(async()=>{
+  let app = initializeApp(config, 'givhive-persistence-test');
+  let session = getFirebaseAuth(app); await session.ready;
+  await rnAuth.signInWithEmailAndPassword(session.auth,'test@example.invalid','test-only-password');
+  assert.ok([...values.keys()].some(k=>k.startsWith('firebase:authUser:')));
+  await deleteApp(app);
+  app = initializeApp(config, 'givhive-persistence-test');
+  session = getFirebaseAuth(app); await session.ready;
+  assert.equal(session.auth.currentUser?.uid,'test-only-user');
+  console.log('PASS: signed-in user restored after Firebase app teardown and recreation');
+  await rnAuth.signOut(session.auth); await deleteApp(app);
+  app = initializeApp(config, 'givhive-persistence-test');
+  session = getFirebaseAuth(app); await session.ready;
+  assert.equal(session.auth.currentUser,null);
+  console.log('PASS: explicit logout remains logged out after restart');
+  await deleteApp(app);
+  app = initializeApp(config, 'givhive-fast-refresh-test');
+  const memoryAuth = rnAuth.initializeAuth(app, {persistence:rnAuth.inMemoryPersistence});
+  await rnAuth.signInWithEmailAndPassword(memoryAuth,'test@example.invalid','test-only-password');
+  session = getFirebaseAuth(app); await session.ready;
+  assert.equal(session.auth,memoryAuth);
+  await deleteApp(app);
+  app = initializeApp(config, 'givhive-fast-refresh-test');
+  session = getFirebaseAuth(app); await session.ready;
+  assert.equal(session.auth.currentUser?.uid,'test-only-user');
+  console.log('PASS: existing in-memory session migrated during Fast Refresh and restored after restart');
+  await deleteApp(app);
+})().catch(e=>{console.error(e);process.exitCode=1;});

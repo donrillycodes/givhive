@@ -1,6 +1,5 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import {
-  getAuth,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
@@ -9,6 +8,7 @@ import {
   reauthenticateWithCredential,
   type User,
 } from "firebase/auth";
+import { getFirebaseAuth } from "./firebaseAuth";
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
@@ -21,12 +21,13 @@ const firebaseConfig = {
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-export const auth = getAuth(app);
+export const { auth, ready: authReady } = getFirebaseAuth(app);
 
 export const signIn = async (
   email: string,
   password: string,
 ): Promise<User> => {
+  await authReady;
   const result = await signInWithEmailAndPassword(auth, email, password);
   return result.user;
 };
@@ -35,6 +36,7 @@ export const signUp = async (
   email: string,
   password: string,
 ): Promise<User> => {
+  await authReady;
   const result = await createUserWithEmailAndPassword(auth, email, password);
   return result.user;
 };
@@ -57,6 +59,7 @@ export const sendPasswordReset = async (email: string): Promise<void> => {
 };
 
 export const getToken = async (): Promise<string | null> => {
+  await authReady;
   const user = auth.currentUser;
   if (!user) return null;
   return user.getIdToken();
