@@ -4,6 +4,7 @@ import db from '../config/database';
 import { AppError } from '../middleware/error';
 import logger from '../utils/logger';
 import emailService from './email.service';
+import { assertNGOTeamAccess } from './ngoTeamAccess';
 import {
   AdminDepartment,
   InvitationStatus,
@@ -168,6 +169,15 @@ export class InvitationService {
 
   // Create an NGO_MEMBER invitation.
   async createNGOInvitation(input: CreateNGOInvitationInput) {
+    await assertNGOTeamAccess(input.ngoId, input.invitedById, true);
+    if (typeof input.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) {
+      throw new AppError('A valid email address is required.', 400);
+    }
+    for (const key of ['canPostNeeds', 'canPostUpdates', 'canManagePledges', 'canViewDonations', 'canManageMembers'] as const) {
+      if (input.permissions?.[key] !== undefined && typeof input.permissions[key] !== 'boolean') {
+        throw new AppError('Member permissions must be true or false.', 400);
+      }
+    }
     const email = normaliseEmail(input.email);
 
     // Validate NGO exists and is approved
@@ -215,7 +225,7 @@ export class InvitationService {
       );
     }
 
-    if (input.memberRole === 'OWNER') {
+    if (input.memberRole !== 'MANAGER' && input.memberRole !== 'STAFF') {
       throw new AppError(
         'You cannot invite someone as an Owner. Choose Manager or Staff.',
         400

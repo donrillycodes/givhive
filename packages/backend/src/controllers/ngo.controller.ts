@@ -98,13 +98,20 @@ export class NGOController {
         return;
       }
 
-      // Find the NGO this user manages
-      const ngo = await import('../config/database').then((m) =>
-        m.default.nGO.findUnique({
+      // Invited active members use the same organisation dashboard as the owner.
+      const ngo = await import('../config/database').then(async (m) => {
+        const owned = await m.default.nGO.findUnique({
           where: { managerId: req.user!.id },
           select: { id: true },
-        })
-      );
+        });
+        if (owned) return owned;
+        const membership = await m.default.nGOMember.findFirst({
+          where: { userId: req.user!.id, status: 'ACTIVE' },
+          select: { ngoId: true },
+          orderBy: { joinedAt: 'asc' },
+        });
+        return membership ? { id: membership.ngoId } : null;
+      });
 
       if (!ngo) {
         responses.notFound(res, 'You do not manage an NGO');
@@ -315,7 +322,11 @@ export class NGOController {
   ): Promise<void> {
     try {
       const id = getParam(req.params.id);
-      const members = await ngoService.getNGOMembers(id);
+      if (!req.user) {
+        responses.unauthorized(res);
+        return;
+      }
+      const members = await ngoService.getNGOMembers(id, req.user.id);
       responses.ok(res, 'NGO members retrieved successfully', { members });
     } catch (error) {
       next(error);
@@ -357,6 +368,7 @@ export class NGOController {
         ngoId: id,
         memberRole: role ?? NGOMemberRole.STAFF,
         invitedById: req.user.id,
+        permissions: req.body.permissions,
       });
 
       await writeAuditLog(req, {

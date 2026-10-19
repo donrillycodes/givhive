@@ -16,6 +16,7 @@ import {
 } from '@prisma/client';
 import { CreateNGOInput, UpdateNGOInput, NGOQueryFilters } from '../types';
 import emailService from './email.service';
+import { assertNGOTeamAccess } from './ngoTeamAccess';
 import { identityFields, parseNGOInput, validateNGOApplication, parseNGOReview } from '../utils/ngoVerification';
 
 export class NGOService {
@@ -623,7 +624,8 @@ export class NGOService {
   }
 
   // Get NGO members
-  async getNGOMembers(ngoId: string) {
+  async getNGOMembers(ngoId: string, requesterId: string) {
+    await assertNGOTeamAccess(ngoId, requesterId);
     const members = await db.nGOMember.findMany({
       where: { ngoId, status: MemberStatus.ACTIVE },
       select: {
@@ -654,6 +656,7 @@ export class NGOService {
 
   // Remove a member from an NGO
   async removeMember(ngoId: string, memberId: string, requesterId: string) {
+    await assertNGOTeamAccess(ngoId, requesterId, true);
     const member = await db.nGOMember.findUnique({
       where: { id: memberId },
     });
