@@ -17,6 +17,7 @@ import { COLORS, FONT, SPACE, RADII } from "../../lib/utils";
 import { authApi } from "../../lib/api";
 import { openPrivacyPolicy, openTerms } from "../../lib/legal";
 import { signIn } from "../../lib/firebase";
+import { calculatePasswordStrength } from "../../lib/passwordStrength";
 import { useAuthStore } from "../../store/authStore";
 import { Input } from "../../components/ui/Input";
 import { Button } from "../../components/ui/Button";
@@ -25,32 +26,22 @@ import type { User } from "../../types";
 
 type Role = "DONOR" | "NGO";
 
-const ORG_TYPES = [
-  { value: "REGISTERED_CHARITY", label: "Registered Charity" },
-  { value: "NON_PROFIT", label: "Non-Profit" },
-  { value: "COMMUNITY_GROUP", label: "Community Group" },
-  { value: "SOCIAL_ENTERPRISE", label: "Social Enterprise" },
-];
-
 export default function RegisterScreen() {
   const router = useRouter();
   const { setUser, setToken } = useAuthStore();
   const [role, setRole] = useState<Role>("DONOR");
+  const [step, setStep] = useState<"role" | "details">("role");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [craNumber, setCraNumber] = useState("");
-  const [orgType, setOrgType] = useState("");
-  const [primaryContactName, setPrimaryContactName] = useState("");
-  const [primaryContactTitle, setPrimaryContactTitle] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   const handleRegister = async () => {
     setError("");
-    if (!firstName || !lastName || !email || !password || !confirmPassword) {
+    if (!firstName.trim() || !lastName.trim() || !email.trim() || !password || !confirmPassword) {
       setError("Please fill in all fields.");
       return;
     }
@@ -62,6 +53,10 @@ export default function RegisterScreen() {
       setError("Password must be at least 6 characters.");
       return;
     }
+    if (calculatePasswordStrength(password) === "Weak") {
+      setError("Please choose a stronger password — try a longer phrase or add numbers and symbols.");
+      return;
+    }
     try {
       setLoading(true);
       await authApi.register({
@@ -70,12 +65,6 @@ export default function RegisterScreen() {
         email: email.trim().toLowerCase(),
         password,
         role,
-        ...(role === "NGO" && {
-          craNumber: craNumber.trim() || undefined,
-          orgType: orgType || undefined,
-          primaryContactName: primaryContactName.trim() || undefined,
-          primaryContactTitle: primaryContactTitle.trim() || undefined,
-        }),
       });
 
       const firebaseUser = await signIn(email.trim().toLowerCase(), password);
@@ -84,10 +73,14 @@ export default function RegisterScreen() {
       const response = await authApi.getMe();
       const user: User = response.data.data.user;
       setUser(user);
+      if (user.role !== "DONOR") {
+        router.replace({ pathname: "/(auth)/wrong-role", params: { registered: "1" } });
+        return;
+      }
       router.replace("/(tabs)/home");
     } catch (err: any) {
       const message = err?.response?.data?.message ?? "";
-      if (message.includes("already exists")) {
+      if (message.includes("already exists") || err?.code === "auth/email-already-in-use") {
         setError("An account with this email already exists. Sign in instead.");
       } else {
         setError("Something went wrong. Please try again.");
@@ -109,10 +102,13 @@ export default function RegisterScreen() {
           showsVerticalScrollIndicator={false}
         >
           {/* Back */}
-          {router.canGoBack() && (
+          {(step === "details" || router.canGoBack()) && (
             <TouchableOpacity
               style={styles.back}
-              onPress={() => router.back()}
+              onPress={() => {
+                if (step === "details") { setStep("role"); setError(""); }
+                else router.back();
+              }}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
               <Ionicons name="arrow-back" size={22} color={COLORS.text} />
@@ -126,14 +122,14 @@ export default function RegisterScreen() {
 
           {/* Heading */}
           <View style={styles.headingBlock}>
-            <Text style={styles.heading}>Create account</Text>
+            <Text style={styles.heading}>{step === "role" ? "Create account" : "Almost there."}</Text>
             <Text style={styles.subheading}>
-              Join GivHive and start making a difference
+              {step === "role" ? "Choose how you are joining GivHive." : "Enter your account details to finish signing up."}
             </Text>
           </View>
 
           {/* Role selector */}
-          <View style={styles.roleSection}>
+          {step === "role" && <View style={styles.roleSection}>
             <Text style={styles.label}>I am joining as</Text>
             <View style={styles.roleRow}>
               <TouchableOpacity
@@ -141,7 +137,7 @@ export default function RegisterScreen() {
                   styles.roleCard,
                   role === "DONOR" && styles.roleCardActive,
                 ]}
-                onPress={() => setRole("DONOR")}
+                onPress={() => { setRole("DONOR"); setStep("details"); }}
                 activeOpacity={0.8}
               >
                 <View
@@ -179,7 +175,7 @@ export default function RegisterScreen() {
                   styles.roleCard,
                   role === "NGO" && styles.roleCardActive,
                 ]}
-                onPress={() => setRole("NGO")}
+                onPress={() => { setRole("NGO"); setStep("details"); }}
                 activeOpacity={0.8}
               >
                 <View
@@ -200,7 +196,7 @@ export default function RegisterScreen() {
                     role === "NGO" && styles.roleLabelActive,
                   ]}
                 >
-                  Charity
+                  NGO / Charity
                 </Text>
                 <Text
                   style={[
@@ -212,10 +208,16 @@ export default function RegisterScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
-          </View>
+          </View>}
 
           {/* Form */}
-          <View style={styles.form}>
+          {step === "details" && <View style={styles.form}>
+            {role === "NGO" && (
+              <View style={styles.notice}>
+                <Text style={styles.noticeTitle}>NGO or Charity Representative</Text>
+                <Text style={styles.noticeText}>Create your account here, then sign in on givhive.com to submit your organisation details for review and manage food pledges.</Text>
+              </View>
+            )}
             {/* Name row */}
             <View style={styles.nameRow}>
               <Input
@@ -256,6 +258,10 @@ export default function RegisterScreen() {
               placeholder="At least 6 characters"
             />
 
+            {password.length > 0 && (
+              <Text style={styles.passwordHint}>Password strength: {calculatePasswordStrength(password)}. Try a longer phrase or a mix of cases, numbers and symbols.</Text>
+            )}
+
             <Input
               label="Confirm password"
               icon="lock-closed-outline"
@@ -264,65 +270,6 @@ export default function RegisterScreen() {
               onChangeText={setConfirmPassword}
               placeholder="Repeat your password"
             />
-
-            {/* NGO verification fields — only shown when NGO role selected */}
-            {role === "NGO" && (
-              <>
-                <Input
-                  label="CRA Charity Number"
-                  icon="document-text-outline"
-                  value={craNumber}
-                  onChangeText={setCraNumber}
-                  placeholder="e.g. 123456789 RR 0001"
-                  autoCapitalize="none"
-                />
-
-                <Input
-                  label="Primary Contact Name"
-                  icon="person-outline"
-                  value={primaryContactName}
-                  onChangeText={setPrimaryContactName}
-                  placeholder="Full name"
-                  autoCapitalize="words"
-                />
-
-                <Input
-                  label="Contact Title"
-                  icon="briefcase-outline"
-                  value={primaryContactTitle}
-                  onChangeText={setPrimaryContactTitle}
-                  placeholder="e.g. Executive Director"
-                  autoCapitalize="words"
-                />
-
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Organisation Type</Text>
-                  <View style={styles.orgTypeRow}>
-                    {ORG_TYPES.map((type) => (
-                      <TouchableOpacity
-                        key={type.value}
-                        style={[
-                          styles.orgTypeChip,
-                          orgType === type.value && styles.orgTypeChipActive,
-                        ]}
-                        onPress={() => setOrgType(type.value)}
-                        activeOpacity={0.8}
-                      >
-                        <Text
-                          style={[
-                            styles.orgTypeChipText,
-                            orgType === type.value &&
-                              styles.orgTypeChipTextActive,
-                          ]}
-                        >
-                          {type.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-              </>
-            )}
 
             <ErrorBanner message={error} />
 
@@ -346,7 +293,7 @@ export default function RegisterScreen() {
               style={styles.submitBtn}
             />
 
-          </View>
+          </View>}
 
           {/* Footer */}
           <View style={styles.footer}>
@@ -493,30 +440,13 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     fontWeight: "700",
   },
-  orgTypeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+  notice: {
+    backgroundColor: COLORS.primaryLight,
+    padding: SPACE.md,
+    borderRadius: RADII.md,
     gap: SPACE.sm,
   },
-  orgTypeChip: {
-    paddingHorizontal: SPACE.md,
-    paddingVertical: SPACE.sm,
-    borderRadius: RADII.full,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
-  orgTypeChipActive: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.primaryLight,
-  },
-  orgTypeChipText: {
-    fontSize: FONT.sm,
-    color: COLORS.textSub,
-    fontWeight: "500",
-  },
-  orgTypeChipTextActive: {
-    color: COLORS.primary,
-    fontWeight: "700",
-  },
+  noticeTitle: { color: COLORS.primary, fontSize: FONT.sm, fontWeight: "700" },
+  noticeText: { color: COLORS.textSub, fontSize: FONT.sm, lineHeight: 20 },
+  passwordHint: { color: COLORS.textSub, fontSize: FONT.xs, lineHeight: 18 },
 });

@@ -1,12 +1,14 @@
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { logOut } from "../../lib/firebase";
 import { useAuthStore } from "../../store/authStore";
 import { COLORS } from "../../lib/utils";
+import { openNGODashboard } from "../../lib/legal";
 
 export default function WrongRoleScreen() {
   const router = useRouter();
+  const { registered } = useLocalSearchParams<{ registered?: string }>();
   const { signOut } = useAuthStore();
 
   const handleSignOut = async () => {
@@ -19,11 +21,15 @@ export default function WrongRoleScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
         <Text style={styles.emoji}>🔒</Text>
-        <Text style={styles.title}>Wrong app</Text>
+        <Text style={styles.title}>{registered === "1" ? "Account created" : "Continue on the website"}</Text>
         <Text style={styles.message}>
-          This app is for donors only. NGO managers and admins should use the
-          GivHive web dashboard at givhive.com/login
+          {registered === "1"
+            ? "Your representative account is ready. Sign in on givhive.com with the same email and password to submit your organisation details for review."
+            : "NGO managers and admins use the GivHive web dashboard. Sign in on givhive.com with the same email and password to continue."}
         </Text>
+        <TouchableOpacity style={styles.button} onPress={openNGODashboard} accessibilityRole="link" activeOpacity={0.8}>
+          <Text style={styles.buttonText}>Open website</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           style={styles.button}
           onPress={handleSignOut}

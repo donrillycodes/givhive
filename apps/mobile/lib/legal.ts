@@ -29,6 +29,7 @@ async function openInformationPage(url: string, title: string): Promise<void> {
 export const openPrivacyPolicy = () => openInformationPage(PRIVACY_POLICY_URL, "the privacy policy");
 export const openTerms = () => openInformationPage(TERMS_URL, "the terms of service");
 export const openSupportPage = () => openInformationPage(SUPPORT_URL, "support");
+export const openNGODashboard = () => openInformationPage("https://givhive.com/ngo/profile", "the NGO dashboard");
 
 export async function openSupportEmail(): Promise<void> {
   try {
