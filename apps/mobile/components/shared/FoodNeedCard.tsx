@@ -1,243 +1,163 @@
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { useState } from "react";
+import {
+  Image,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  type ImageStyle,
+  type StyleProp,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { COLORS, FONT, SPACE, RADII, SHADOW, getProgress } from "../../lib/utils";
-import { Badge } from "../ui/Badge";
+import { COLORS as c, getProgress } from "../../lib/utils";
+import { remaining } from "../../lib/pledge";
 import { ProgressBar } from "../ui/ProgressBar";
 import type { FoodNeed } from "../../types";
+
+type Item = Pick<FoodNeed, "itemName" | "title" | "imageUrl">;
+
+function photo(item: Item) {
+  const name = item.itemName || item.title;
+  if (/\brice\b/i.test(name)) return require("../../assets/rice.jpg");
+  if (/\bcarrots?\b/i.test(name)) return require("../../assets/carrots.jpg");
+  if (
+    /\btomato(es)?\b/i.test(name) &&
+    /cann?ed|cans?\b|tinned/i.test(item.title + " " + name)
+  )
+    return require("../../assets/tomatoes.jpg");
+  if (/\bbread\b/i.test(name)) return require("../../assets/bread.jpg");
+  return null;
+}
+
+export function FoodPhoto({
+  item,
+  style,
+}: {
+  item: Item;
+  style: StyleProp<ImageStyle>;
+}) {
+  const [failed, setFailed] = useState<string>();
+  const uri = item.imageUrl;
+  const source = uri && uri !== failed ? { uri } : photo(item);
+  if (source)
+    return (
+      <Image
+        source={source}
+        style={style}
+        resizeMode="cover"
+        onError={() => setFailed(uri)}
+      />
+    );
+  return (
+    <View
+      style={[
+        styles.fallback,
+        style as StyleProp<import("react-native").ViewStyle>,
+      ]}
+    >
+      <Ionicons name="basket-outline" color={c.primary} size={32} />
+    </View>
+  );
+}
+
+export function FoodProgress({ need }: { need: FoodNeed }) {
+  return (
+    <>
+      <ProgressBar
+        height={6}
+        percent={getProgress(need.quantityFulfilled, need.quantityRequired)}
+        trackColor={c.border}
+      />
+      <View style={styles.row}>
+        <Text style={styles.meta}>
+          {need.quantityFulfilled} of {need.quantityRequired} {need.unit}{" "}
+          pledged
+        </Text>
+        <Text style={styles.left}>{remaining(need)} left</Text>
+      </View>
+    </>
+  );
+}
 
 interface FoodNeedCardProps {
   need: FoodNeed;
   onPress: () => void;
-  /**
-   * "urgent" — featured card used on the home screen's urgent-needs section.
-   * "compact" — icon + chevron row used in Discover's food-needs list.
-   * "minimal" — plain bordered row used on an NGO's profile page.
-   */
-  variant?: "urgent" | "compact" | "minimal";
+  variant?: "featured" | "compact" | "minimal";
 }
 
-export function FoodNeedCard({ need, onPress, variant = "compact" }: FoodNeedCardProps) {
-  const pct = getProgress(need.quantityFulfilled, need.quantityRequired);
-
-  if (variant === "urgent") {
-    return (
-      <TouchableOpacity
-        style={styles.urgentCard}
-        onPress={onPress}
-        activeOpacity={0.75}
-      >
-        <Badge label="URGENT" />
-        <Text style={styles.urgentTitle}>{need.title}</Text>
-        <Text style={styles.urgentNgo}>
-          {need.ngo.name} · {need.ngo.city}
-        </Text>
-        <View style={styles.progressRow}>
-          <ProgressBar percent={pct} style={styles.progressBarFlex} />
-          <Text style={styles.progressText}>
-            {need.quantityFulfilled}/{need.quantityRequired} {need.unit}
-          </Text>
-        </View>
-        <View style={styles.urgentArrow}>
-          <Ionicons name="arrow-forward" size={14} color={COLORS.surface} />
-        </View>
-      </TouchableOpacity>
-    );
-  }
-
-  if (variant === "minimal") {
-    return (
-      <TouchableOpacity
-        style={styles.minimalCard}
-        onPress={onPress}
-        activeOpacity={0.8}
-      >
-        <View style={styles.minimalHeader}>
-          <Text style={styles.minimalTitle} numberOfLines={1}>
-            {need.title}
-          </Text>
-          {need.isUrgent && (
-            <Badge
-              label="URGENT"
-              style={styles.smallBadge}
-              textStyle={styles.smallBadgeText}
-            />
-          )}
-        </View>
-        <Text style={styles.minimalSubtitle}>
-          {need.itemName} · {need.quantityFulfilled}/{need.quantityRequired}{" "}
-          {need.unit}
-        </Text>
-        <ProgressBar percent={pct} />
-      </TouchableOpacity>
-    );
-  }
-
-  // compact
+export function FoodNeedCard({
+  need,
+  onPress,
+  variant = "compact",
+}: FoodNeedCardProps) {
+  const featured = variant === "featured";
   return (
     <TouchableOpacity
-      style={[styles.compactCard, need.isUrgent && styles.compactCardUrgent]}
+      accessibilityRole="button"
+      style={[
+        styles.card,
+        featured && styles.featured,
+        variant === "minimal" && { marginBottom: 12 },
+      ]}
       onPress={onPress}
-      activeOpacity={0.75}
     >
-      <View style={styles.compactIcon}>
-        <Ionicons name="cube-outline" size={20} color={COLORS.primary} />
-      </View>
-      <View style={styles.compactContent}>
-        <View style={styles.compactTitleRow}>
-          <Text style={styles.compactTitle} numberOfLines={1}>
+      <FoodPhoto
+        item={need}
+        style={[styles.photo, featured && { width: "32%", minHeight: 120 }]}
+      />
+      <View style={styles.body}>
+        {need.isUrgent && (
+          <Text style={styles.urgent}>
+            {need.deadline
+              ? "By " +
+                new Date(need.deadline).toLocaleDateString("en-CA", {
+                  month: "short",
+                  day: "numeric",
+                })
+              : "Urgent"}
+          </Text>
+        )}
+        <View style={styles.row}>
+          <Text style={styles.title} numberOfLines={2}>
             {need.title}
           </Text>
-          {need.isUrgent && (
-            <Badge
-              label="URGENT"
-              style={styles.smallBadge}
-              textStyle={styles.smallBadgeText}
-            />
-          )}
+          <Ionicons name="chevron-forward" color={c.textSub} size={14} />
         </View>
-        <Text style={styles.compactNgo}>{need.ngo.name}</Text>
-        <View style={styles.progressRow}>
-          <ProgressBar percent={pct} height={4} style={styles.progressBarFlex} />
-          <Text style={styles.progressTextSm}>{pct}%</Text>
-        </View>
+        <Text numberOfLines={1} style={styles.meta}>
+          {need.ngo.name}
+        </Text>
+        <FoodProgress need={need} />
       </View>
-      <Ionicons name="chevron-forward" size={18} color={COLORS.textHint} />
     </TouchableOpacity>
   );
 }
-
 const styles = StyleSheet.create({
-  progressRow: {
+  card: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.sm,
-  },
-  progressBarFlex: {
-    flex: 1,
-  },
-  smallBadge: {
-    paddingHorizontal: SPACE.sm,
-    paddingVertical: 2,
-    marginBottom: 0,
-  },
-  smallBadgeText: {
-    fontSize: FONT.xs,
-  },
-
-  // ── urgent variant ──
-  urgentCard: {
-    marginHorizontal: SPACE.xl,
-    marginBottom: SPACE.sm,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    padding: SPACE.lg,
-    borderLeftWidth: 3,
-    borderLeftColor: COLORS.accent,
-    position: "relative",
-    gap: SPACE.xs,
-    ...SHADOW.card,
-  },
-  urgentTitle: {
-    fontSize: FONT.base,
-    fontWeight: "600",
-    color: COLORS.text,
-    marginTop: SPACE.sm,
-    paddingRight: SPACE["2xl"],
-  },
-  urgentNgo: {
-    fontSize: FONT.sm,
-    color: COLORS.textSub,
-    marginBottom: SPACE.xs,
-  },
-  progressText: {
-    fontSize: FONT.xs,
-    color: COLORS.textSub,
-  },
-  urgentArrow: {
-    position: "absolute",
-    top: SPACE.lg,
-    right: SPACE.lg,
-    width: 28,
-    height: 28,
-    borderRadius: RADII.full,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  // ── compact variant ──
-  compactCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    padding: SPACE.md,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.md,
-    ...SHADOW.card,
-  },
-  compactCardUrgent: {
-    borderLeftWidth: 3,
-    borderLeftColor: COLORS.accent,
-  },
-  compactIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: RADII.full,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  compactContent: {
-    flex: 1,
-    gap: 4,
-  },
-  compactTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.sm,
-    flexWrap: "wrap",
-  },
-  compactTitle: {
-    fontSize: FONT.md,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  compactNgo: {
-    fontSize: FONT.sm,
-    color: COLORS.primary,
-    fontWeight: "500",
-  },
-  progressTextSm: {
-    fontSize: FONT.xs,
-    color: COLORS.textSub,
-    width: 32,
-  },
-
-  // ── minimal variant ──
-  minimalCard: {
-    backgroundColor: COLORS.background,
-    borderRadius: RADII.md,
-    padding: SPACE.md,
-    marginBottom: SPACE.sm,
+    padding: 11,
+    gap: 13,
+    backgroundColor: c.surface,
+    borderColor: c.border,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: SPACE.xs,
+    borderRadius: 16,
   },
-  minimalHeader: {
-    flexDirection: "row",
+  featured: { marginHorizontal: 20, marginBottom: 10 },
+  photo: { width: "26%", minHeight: 88, borderRadius: 11 },
+  fallback: {
+    backgroundColor: c.primaryLight,
     alignItems: "center",
-    gap: SPACE.sm,
+    justifyContent: "center",
   },
-  minimalTitle: {
-    fontSize: FONT.sm,
-    fontWeight: "600",
-    color: COLORS.text,
+  body: { flex: 1, justifyContent: "center", gap: 7 },
+  row: { flexDirection: "row", alignItems: "center", gap: 5 },
+  title: {
     flex: 1,
+    fontSize: 17,
+    fontWeight: "700",
+    color: c.text,
+    letterSpacing: -0.4,
   },
-  minimalSubtitle: {
-    fontSize: FONT.xs,
-    color: COLORS.textSub,
-    marginBottom: SPACE.xs,
-  },
+  urgent: { color: "#90441F", fontWeight: "600", fontSize: 12 },
+  meta: { color: c.textSub, fontSize: 12, flexShrink: 1, flexGrow: 1 },
+  left: { color: c.primary, fontSize: 12, fontWeight: "700" },
 });

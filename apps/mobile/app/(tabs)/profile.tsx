@@ -1,10 +1,4 @@
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-} from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Alert } from "react-native";
 import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -12,7 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useCallback } from "react";
 import { openPrivacyPolicy, openTerms } from "../../lib/legal";
 import { useAuth } from "../../hooks/useAuth";
-import { COLORS, FONT, SPACE, RADII, SHADOW } from "../../lib/utils";
+import { COLORS, FONT, SPACE, RADII } from "../../lib/utils";
 import { UserAvatar } from "../../components/shared/UserAvatar";
 import { useTabBarScrollHandler } from "../../lib/tabBarScroll";
 import { useNavigationStore } from "../../store/authStore";
@@ -54,11 +48,14 @@ export default function ProfileScreen() {
 
   const menuItems: MenuItem[] = [
     {
-      icon: "cube-outline",
-      label: "My Pledges",
+      icon: "heart-outline",
+      label: "My activity",
       onPress: () => {
         setActivityTab("pledges");
-        router.push("/(tabs)/activity");
+        router.navigate({
+          pathname: "/(tabs)/activity",
+          params: { show: "active" },
+        });
       },
     },
     {
@@ -67,13 +64,13 @@ export default function ProfileScreen() {
       onPress: () => router.push("/notifications"),
     },
     {
-      icon: "settings-outline",
+      icon: "options-outline",
       label: "Settings",
       onPress: () => router.push("/settings" as any),
     },
     {
       icon: "help-circle-outline",
-      label: "Help & Support",
+      label: "Help and support",
       onPress: () => router.push("/support" as any),
     },
     {
@@ -102,7 +99,7 @@ export default function ProfileScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.title}>Profile</Text>
+          <Text style={styles.title}>Account</Text>
         </View>
 
         {/* User card */}
@@ -113,15 +110,16 @@ export default function ProfileScreen() {
               {user?.firstName} {user?.lastName}
             </Text>
             <Text style={styles.userEmail}>{user?.email}</Text>
-            <View style={styles.roleBadge}>
-              <Text style={styles.roleBadgeText}>
-                {user?.role === "NGO" ? "NGO" : "Donor"}
-              </Text>
-            </View>
           </View>
-          <TouchableOpacity onPress={() => router.push('/edit-profile')}
-            accessibilityRole="button" accessibilityLabel="Edit profile" hitSlop={12}>
-            <Ionicons name="create-outline" size={20} color={COLORS.textSub} />
+          <TouchableOpacity
+            onPress={() => router.push("/edit-profile")}
+            accessibilityRole="button"
+            accessibilityLabel="Edit profile"
+            hitSlop={12}
+          >
+            <Text style={{ color: COLORS.primary, fontWeight: "600" }}>
+              Edit
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -180,7 +178,8 @@ const styles = StyleSheet.create({
     paddingBottom: SPACE.sm,
   },
   title: {
-    fontSize: FONT["2xl"],
+    fontSize: FONT["4xl"],
+    letterSpacing: -1.3,
     fontWeight: "800",
     color: COLORS.text,
   },
@@ -188,13 +187,11 @@ const styles = StyleSheet.create({
   // User card
   userCard: {
     marginHorizontal: SPACE.xl,
-    backgroundColor: COLORS.surface,
     borderRadius: RADII.xl,
-    padding: SPACE.xl,
+    paddingVertical: SPACE.xl,
     flexDirection: "row",
     alignItems: "center",
     gap: SPACE.lg,
-    ...SHADOW.card,
     marginBottom: SPACE["2xl"],
   },
   userInfo: {
@@ -210,26 +207,10 @@ const styles = StyleSheet.create({
     fontSize: FONT.sm,
     color: COLORS.textSub,
   },
-  roleBadge: {
-    alignSelf: "flex-start",
-    backgroundColor: COLORS.primaryLight,
-    paddingHorizontal: SPACE.md,
-    paddingVertical: 3,
-    borderRadius: RADII.full,
-    marginTop: 2,
-  },
-  roleBadgeText: {
-    fontSize: FONT.xs,
-    color: COLORS.primary,
-    fontWeight: "700",
-  },
-
   // Menu
   menu: {
     marginHorizontal: SPACE.xl,
-    backgroundColor: COLORS.surface,
     borderRadius: RADII.xl,
-    ...SHADOW.card,
     overflow: "hidden",
     marginBottom: SPACE.lg,
   },
@@ -237,7 +218,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: SPACE.lg,
+    paddingHorizontal: SPACE.xs,
     paddingVertical: SPACE.lg,
   },
   menuItemBorder: {

@@ -1,3 +1,4 @@
+import { Button } from "../../components/ui/Button";
 import { SafetyActions } from "../../components/safety/SafetyActions";
 import {
   View,
@@ -29,7 +30,7 @@ export default function UpdateScreen() {
 
   const headerOptions = {
     headerShown: true,
-    title: update?.title ?? "Update",
+    title: "Community update",
     headerTintColor: COLORS.primary,
     headerStyle: { backgroundColor: COLORS.background },
     headerShadowVisible: false,
@@ -96,14 +97,15 @@ export default function UpdateScreen() {
             </View>
           </View>
 
-          {/* Cover image placeholder */}
-          {update.coverImageUrl && (
-            <Image
-              source={{ uri: update.coverImageUrl }}
-              style={styles.coverImage}
-              resizeMode="cover"
-            />
-          )}
+          <Image
+            source={
+              update.coverImageUrl
+                ? { uri: update.coverImageUrl }
+                : require("../../assets/community.jpg")
+            }
+            style={styles.coverImage}
+            resizeMode="cover"
+          />
 
           {/* Content */}
           <View style={styles.content}>
@@ -123,12 +125,22 @@ export default function UpdateScreen() {
           {/* Footer */}
           <View style={styles.footer}>
             <Text style={styles.footerText}>
-              👁 {update.viewsCount} views ·{" "}
+              {update.viewsCount} views ·{" "}
               {formatDate(update.publishedAt ?? update.createdAt)}
             </Text>
           </View>
 
-          <SafetyActions targetType="UPDATE" targetId={update.id} ngoId={update.ngo.id} />
+          <Button
+            label="View organisation"
+            onPress={() => router.push(`/ngo/${update.ngo.slug}`)}
+            icon="arrow-forward"
+            style={{ marginHorizontal: 20 }}
+          />
+          <SafetyActions
+            targetType="UPDATE"
+            targetId={update.id}
+            ngoId={update.ngo.id}
+          />
           <View style={styles.bottomPadding} />
         </ScrollView>
       </SafeAreaView>
@@ -175,6 +187,9 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   coverImage: {
+    borderRadius: 16,
+    marginHorizontal: 20,
+    marginVertical: 14,
     height: 200,
     backgroundColor: COLORS.grayLt,
     alignItems: "center",
@@ -183,7 +198,7 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 20,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.background,
   },
   typeBadge: {
     alignSelf: "flex-start",

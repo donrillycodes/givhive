@@ -1,570 +1,314 @@
 import {
   View,
   Text,
-  ScrollView,
   TouchableOpacity,
   StyleSheet,
   RefreshControl,
   ActivityIndicator,
+  Image,
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore, useNavigationStore } from "../../store/authStore";
-import { ngoApi, foodNeedApi, updateApi } from "../../lib/api";
-import {
-  COLORS,
-  FONT,
-  SPACE,
-  RADII,
-  SHADOW,
-  formatRelativeTime,
-  truncate,
-  formatCategory,
-} from "../../lib/utils";
+import { ngoApi, foodNeedApi, updateApi, notificationApi } from "../../lib/api";
+import { COLORS as c, formatRelativeTime } from "../../lib/utils";
 import { useTabBarScrollHandler } from "../../lib/tabBarScroll";
 import { SectionHeader } from "../../components/shared/SectionHeader";
-import { NGOAvatar } from "../../components/shared/NGOAvatar";
+import { BrandLogo } from "../../components/shared/BrandLogo";
+import { OrganisationRow } from "../../components/shared/OrganisationRow";
 import { FoodNeedCard } from "../../components/shared/FoodNeedCard";
 import type { NGO, FoodNeed, NGOUpdate, PaginatedResponse } from "../../types";
-
 import { CASH_DONATIONS_ENABLED } from "../../lib/features";
-
-type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
-
-// ── Sub-components ─────────────────────────────────────────────────────────────
-
-interface QuickActionProps {
-  icon: IoniconName;
-  label: string;
-  sub: string;
-  iconBg: string;
-  iconColor: string;
-  onPress: () => void;
-}
-
-function QuickAction({
-  icon,
-  label,
-  sub,
-  iconBg,
-  iconColor,
-  onPress,
-}: QuickActionProps) {
-  return (
-    <TouchableOpacity
-      style={styles.quickAction}
-      onPress={onPress}
-      activeOpacity={0.75}
-    >
-      <View style={[styles.quickActionIconWrap, { backgroundColor: iconBg }]}>
-        <Ionicons name={icon} size={22} color={iconColor} />
-      </View>
-      <View>
-        <Text style={styles.quickActionLabel}>{label}</Text>
-        <Text style={styles.quickActionSub}>{sub}</Text>
-      </View>
-    </TouchableOpacity>
-  );
-}
-
-// ── Main screen ────────────────────────────────────────────────────────────────
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { user } = useAuthStore();
-  const setActiveTabTitle = useNavigationStore((s) => s.setActiveTabTitle);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const tabBarScrollHandler = useTabBarScrollHandler();
-
+  const user = useAuthStore((s) => s.user);
+  const setTitle = useNavigationStore((s) => s.setActiveTabTitle);
+  const scroll = useTabBarScrollHandler();
   useFocusEffect(
     useCallback(() => {
-      setActiveTabTitle("Home");
-    }, [setActiveTabTitle]),
+      setTitle("Home");
+    }, [setTitle]),
   );
-
-  const {
-    data: ngosData,
-    isLoading: ngosLoading,
-    refetch: refetchNgos,
-  } = useQuery({
+  const ngos = useQuery({
     queryKey: ["featured-ngos"],
-    queryFn: async () => {
-      const res = await ngoApi.getAll({ limit: 5 });
-      return res.data.data as PaginatedResponse<NGO>;
-    },
+    queryFn: async () =>
+      (await ngoApi.getAll({ limit: 3 })).data.data as PaginatedResponse<NGO>,
   });
-
-  const {
-    data: needsData,
-    isLoading: needsLoading,
-    refetch: refetchNeeds,
-  } = useQuery({
-    queryKey: ["urgent-needs"],
-    queryFn: async () => {
-      const res = await foodNeedApi.getAll({ isUrgent: true, limit: 3 });
-      return res.data.data as PaginatedResponse<FoodNeed>;
-    },
+  // The service sorts urgent requests first. Its unfiltered total includes all open requests.
+  const needs = useQuery({
+    queryKey: ["all-needs", "home"],
+    queryFn: async () =>
+      (await foodNeedApi.getAll({ limit: 3 })).data
+        .data as PaginatedResponse<FoodNeed>,
   });
-
-  const {
-    data: updatesData,
-    isLoading: updatesLoading,
-    refetch: refetchUpdates,
-  } = useQuery({
+  const updates = useQuery({
     queryKey: ["recent-updates"],
-    queryFn: async () => {
-      const res = await updateApi.getAll({ limit: 5 });
-      return res.data.data as PaginatedResponse<NGOUpdate>;
-    },
+    queryFn: async () =>
+      (await updateApi.getAll({ limit: 5 })).data
+        .data as PaginatedResponse<NGOUpdate>,
   });
-
-  const handleRefresh = async () => {
-    setIsRefreshing(true);
-    await Promise.all([refetchNgos(), refetchNeeds(), refetchUpdates()]);
-    setIsRefreshing(false);
-  };
-
-  const ngos = ngosData?.items ?? [];
-  const urgentNeeds = needsData?.items ?? [];
-  const updates = updatesData?.items ?? [];
-
-  // Derive a simple aggregate for the impact card
-  const totalNGOs = ngosData?.meta?.total ?? 0;
-  const totalNeeds = needsData?.meta?.total ?? 0;
-
+  const unread = useQuery({
+    queryKey: ["unread-count"],
+    queryFn: async () =>
+      (await notificationApi.getUnreadCount()).data.data.count as number,
+  });
+  const queries = [ngos, needs, updates, unread];
+  const search = (tab: "needs" | "ngos" | "urgent") =>
+    router.navigate({ pathname: "/(tabs)/discover", params: { tab } });
+  const list = needs.data?.items ?? [];
+  const urgent = list.filter((n) => n.isUrgent);
+  const actions: [
+    React.ComponentProps<typeof Ionicons>["name"],
+    string,
+    () => void,
+  ][] = [
+    ["basket-outline", "Pledge food", () => search("needs")],
+    [
+      "heart-outline",
+      "My activity",
+      () =>
+        router.navigate({
+          pathname: "/(tabs)/activity",
+          params: { show: "active" },
+        }),
+    ],
+    ["business-outline", "NGOs", () => search("ngos")],
+  ];
+  if (CASH_DONATIONS_ENABLED)
+    actions.push(["gift-outline", "Donate", () => search("ngos")]);
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={s.page}>
       <Animated.ScrollView
-        showsVerticalScrollIndicator={false}
-        onScroll={tabBarScrollHandler}
+        contentContainerStyle={{ paddingBottom: 120 }}
+        onScroll={scroll}
         scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={handleRefresh}
-            tintColor={COLORS.primary}
+            refreshing={queries.some((q) => q.isRefetching)}
+            onRefresh={() => queries.forEach((q) => void q.refetch())}
+            tintColor={c.primary}
           />
         }
       >
-        {/* ── Header ── */}
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.greeting}>Hello, {user?.firstName} 👋</Text>
-            <Text style={styles.headerSub}>
-              Make a difference in Winnipeg today
-            </Text>
-          </View>
-          <TouchableOpacity
-            style={styles.notifBtn}
-            onPress={() => router.push("/notifications")}
-          >
-            <Ionicons
-              name="notifications-outline"
-              size={22}
-              color={COLORS.text}
-            />
-          </TouchableOpacity>
-        </View>
-
-        {/* ── Impact card ── */}
-        <View style={styles.impactCard}>
-          <View style={styles.impactCircleTop} />
-          <View style={styles.impactCircleBottom} />
-          <View>
-            <Text style={styles.impactLabel}>Active in Winnipeg</Text>
-            <Text style={styles.impactNumber}>
-              {totalNGOs > 0 ? totalNGOs : "—"}
-            </Text>
-            <Text style={styles.impactUnit}>reviewed organisations</Text>
-          </View>
-          <View style={styles.impactDivider} />
-          <View>
-            <Text style={styles.impactLabel}>Open right now</Text>
-            <Text style={styles.impactNumber}>
-              {totalNeeds > 0 ? totalNeeds : "—"}
-            </Text>
-            <Text style={styles.impactUnit}>food requests</Text>
-          </View>
-          <View style={styles.impactCta}>
-            <Ionicons name="leaf" size={14} color={COLORS.primaryLight} />
-            <Text style={styles.impactCtaText}>GivHive</Text>
-          </View>
-        </View>
-
-        {/* ── Quick actions ── */}
-        <View style={styles.quickActions}>
-          {CASH_DONATIONS_ENABLED && (
-            <QuickAction
-              icon="heart-outline"
-              label="Donate"
-              sub="Cash gift"
-              iconBg={COLORS.accentLight}
-              iconColor={COLORS.accent}
-              onPress={() => router.push("/(tabs)/discover")}
-            />
-          )}
-          <QuickAction
-            icon="cube-outline"
-            label="Pledge Food"
-            sub="Food items"
-            iconBg={COLORS.primaryLight}
-            iconColor={COLORS.primary}
-            onPress={() => router.push("/(tabs)/discover")}
-          />
-          <QuickAction
-            icon="receipt-outline"
-            label="My Activity"
-            sub="History"
-            iconBg="#EEF2FF"
-            iconColor={COLORS.blue}
-            onPress={() => router.push("/(tabs)/activity")}
-          />
-          <QuickAction
-            icon="business-outline"
-            label="NGOs"
-            sub="Browse all"
-            iconBg={COLORS.warningLight}
-            iconColor={COLORS.warning}
-            onPress={() => router.push("/(tabs)/discover")}
-          />
-        </View>
-
-        {/* ── Urgent needs ── */}
-        {(urgentNeeds.length > 0 || needsLoading) && (
-          <View style={styles.section}>
-            <SectionHeader
-              title="Urgent needs"
-              onSeeAll={() => router.push("/discover?tab=needs" as any)}
-            />
-            {needsLoading ? (
-              <ActivityIndicator color={COLORS.primary} style={styles.loader} />
-            ) : (
-              urgentNeeds.map((need) => (
-                <FoodNeedCard
-                  key={need.id}
-                  need={need}
-                  variant="urgent"
-                  onPress={() => router.push(`/food-need/${need.id}` as any)}
-                />
-              ))
-            )}
-          </View>
-        )}
-
-        {/* ── Featured NGOs ── */}
-        <View style={styles.section}>
-          <SectionHeader
-            title="Featured NGOs"
-            onSeeAll={() => router.push("/(tabs)/discover")}
-          />
-          {ngosLoading ? (
-            <ActivityIndicator color={COLORS.primary} style={styles.loader} />
-          ) : (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.ngoRow}
+        <View style={s.header}>
+          <View style={s.row}>
+            <BrandLogo width={128} />
+            <TouchableOpacity
+              style={s.bell}
+              accessibilityLabel={
+                unread.data ? "Notifications, unread messages" : "Notifications"
+              }
+              onPress={() => router.push("/notifications")}
             >
-              {ngos.map((ngo) => (
-                <TouchableOpacity
-                  key={ngo.id}
-                  style={styles.ngoCard}
-                  onPress={() => router.push(`/ngo/${ngo.slug}` as any)}
-                  activeOpacity={0.75}
-                >
-                  <NGOAvatar name={ngo.name} logoUrl={ngo.logoUrl} />
-                  <Text style={styles.ngoName} numberOfLines={2}>
-                    {ngo.name}
-                  </Text>
-                  <Text style={styles.ngoCategory}>
-                    {formatCategory(ngo.category)}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
+              <Ionicons name="notifications-outline" size={22} color={c.text} />
+              {!!unread.data && <View style={s.dot} />}
+            </TouchableOpacity>
+          </View>
+          <View style={s.row}>
+            <Text style={s.greeting} numberOfLines={2}>
+              Hello{user?.firstName ? ", " + user.firstName : ""}
+            </Text>
+            <Text style={s.city}>
+              <Ionicons name="location-outline" size={15} /> Winnipeg, MB
+            </Text>
+          </View>
+          <View style={s.impact}>
+            <Image
+              source={require("../../assets/community.jpg")}
+              style={s.cover}
+            />
+            <View style={s.stats}>
+              <Text style={s.label}>In your community</Text>
+              <View style={s.row}>
+                {[
+                  [ngos.data?.meta.total, "Reviewed\norganisations"],
+                  [needs.data?.meta.total, "Open food\nrequests"],
+                ].map(([value, label], i) => (
+                  <View key={label} style={[{ flex: 1 }, i === 1 && s.divider]}>
+                    <Text style={s.number}>{value ?? "—"}</Text>
+                    <Text style={s.caption}>{label}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          </View>
+          <View style={s.row}>
+            {actions.map(([icon, label, go]) => (
+              <TouchableOpacity key={label} style={s.action} onPress={go}>
+                <Ionicons name={icon} size={23} color={c.primaryDark} />
+                <Text style={s.actionLabel}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+        <SectionHeader
+          title={urgent.length ? "Urgent needs" : "Open food needs"}
+          onSeeAll={() => search(urgent.length ? "urgent" : "needs")}
+        />
+        {needs.isLoading ? (
+          <ActivityIndicator color={c.primary} />
+        ) : !list.length ? (
+          <Text style={s.message}>
+            {needs.isError
+              ? "Couldn’t load requests. Pull down to retry."
+              : "No open food requests right now."}
+          </Text>
+        ) : (
+          (urgent.length ? urgent : list).map((need) => (
+            <FoodNeedCard
+              key={need.id}
+              need={need}
+              variant="featured"
+              onPress={() => router.push(`/food-need/${need.id}`)}
+            />
+          ))
+        )}
+        <View style={{ height: 14 }} />
+        <SectionHeader
+          title="Featured organisations"
+          onSeeAll={() => search("ngos")}
+        />
+        <View style={s.group}>
+          {ngos.isLoading ? (
+            <ActivityIndicator color={c.primary} />
+          ) : ngos.data?.items.length ? (
+            ngos.data.items.map((ngo) => (
+              <OrganisationRow key={ngo.id} ngo={ngo} />
+            ))
+          ) : (
+            <Text>
+              {ngos.isError
+                ? "Couldn’t load organisations. Pull down to retry."
+                : "No organisations available."}
+            </Text>
           )}
         </View>
-
-        {/* ── Latest updates ── */}
-        <View style={styles.section}>
-          <SectionHeader title="Latest updates" />
-          {updatesLoading ? (
-            <ActivityIndicator color={COLORS.primary} style={styles.loader} />
-          ) : updates.length === 0 ? (
-            <Text style={styles.emptyText}>No updates yet</Text>
-          ) : (
-            updates.map((update) => (
+        <SectionHeader title="Latest updates" />
+        <View style={s.group}>
+          {updates.isLoading ? (
+            <ActivityIndicator color={c.primary} />
+          ) : updates.data?.items.length ? (
+            updates.data.items.map((u) => (
               <TouchableOpacity
-                key={update.id}
-                style={styles.updateCard}
-                onPress={() => router.push(`/update/${update.id}` as any)}
-                activeOpacity={0.75}
+                key={u.id}
+                style={s.update}
+                onPress={() => router.push(`/update/${u.id}`)}
               >
-                <View style={styles.updateHeader}>
-                  <NGOAvatar name={update.ngo.name} logoUrl={update.ngo.logoUrl} size={36} />
-                  <View style={styles.updateMeta}>
-                    <Text style={styles.updateNgo}>{update.ngo.name}</Text>
-                    <Text style={styles.updateTime}>
-                      {formatRelativeTime(
-                        update.publishedAt ?? update.createdAt,
-                      )}
-                    </Text>
-                  </View>
-                  <Ionicons
-                    name="chevron-forward"
-                    size={16}
-                    color={COLORS.textHint}
-                  />
-                </View>
-                <Text style={styles.updateTitle}>{update.title}</Text>
-                {update.summary && (
-                  <Text style={styles.updateSummary}>
-                    {truncate(update.summary, 110)}
+                <Text style={s.city}>
+                  {u.ngo.name} ·{" "}
+                  {formatRelativeTime(u.publishedAt ?? u.createdAt)}
+                </Text>
+                <Text style={s.headline}>{u.title}</Text>
+                {!!u.summary && (
+                  <Text numberOfLines={2} style={{ color: c.textSub }}>
+                    {u.summary}
                   </Text>
                 )}
               </TouchableOpacity>
             ))
+          ) : (
+            <Text>
+              {updates.isError
+                ? "Couldn’t load updates. Pull down to retry."
+                : "No updates yet."}
+            </Text>
           )}
         </View>
-
-        <View style={styles.bottomPad} />
       </Animated.ScrollView>
     </SafeAreaView>
   );
 }
-
-// ── Styles ─────────────────────────────────────────────────────────────────────
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-
-  // Header
-  header: {
+const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: c.background },
+  header: { paddingHorizontal: 20, paddingTop: 8, gap: 16, marginBottom: 22 },
+  row: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: SPACE.xl,
-    paddingTop: SPACE.xl,
-    paddingBottom: SPACE.lg,
+    justifyContent: "space-between",
+    gap: 9,
+  },
+  bell: {
+    width: 42,
+    height: 42,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  dot: {
+    position: "absolute",
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: c.accent,
+    right: 3,
+    top: 2,
   },
   greeting: {
-    fontSize: FONT.xl,
-    fontWeight: "800",
-    color: COLORS.text,
+    fontSize: 27,
+    fontWeight: "700",
+    letterSpacing: -1,
+    color: c.text,
+    flex: 1,
   },
-  headerSub: {
-    fontSize: FONT.sm,
-    color: COLORS.textSub,
-    marginTop: 2,
+  city: { color: c.primaryDark, fontSize: 13, fontWeight: "500" },
+  impact: {
+    borderRadius: 18,
+    overflow: "hidden",
+    backgroundColor: c.primaryDark,
   },
-  notifBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: RADII.full,
-    backgroundColor: COLORS.surface,
+  cover: { position: "absolute", height: "100%", width: "39%", right: 0 },
+  stats: {
+    width: "65%",
+    padding: 15,
+    gap: 12,
+    backgroundColor: c.primaryDark,
+    borderTopRightRadius: 20,
+    borderBottomRightRadius: 20,
+  },
+  label: { color: c.surface, fontSize: 14, fontWeight: "500" },
+  number: {
+    color: c.surface,
+    fontSize: 30,
+    fontWeight: "700",
+    letterSpacing: -1,
+  },
+  caption: { color: c.primaryLight, fontSize: 11, lineHeight: 15 },
+  divider: { borderLeftWidth: 1, borderColor: "#FFFFFF50", paddingLeft: 12 },
+  action: {
+    flex: 1,
+    minHeight: 76,
+    padding: 6,
+    gap: 7,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
+    borderRadius: 14,
+    backgroundColor: c.surface,
   },
-
-  // Impact card
-  impactCard: {
-    marginHorizontal: SPACE.xl,
-    backgroundColor: COLORS.primaryDark,
-    borderRadius: RADII.xl,
-    padding: SPACE.xl,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.xl,
-    marginBottom: SPACE.xl,
-    position: "relative",
-    overflow: "hidden",
-    shadowColor: COLORS.primaryDark,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  impactCircleTop: {
-    position: "absolute",
-    right: -26,
-    top: -30,
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: "rgba(255,255,255,0.06)",
-  },
-  impactCircleBottom: {
-    position: "absolute",
-    left: -16,
-    bottom: -36,
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    backgroundColor: "rgba(255,255,255,0.05)",
-  },
-  impactLabel: {
-    fontSize: FONT.xs,
-    color: "rgba(255,255,255,0.6)",
-    fontWeight: "500",
-    marginBottom: 2,
-  },
-  impactNumber: {
-    fontSize: FONT["3xl"],
-    fontWeight: "900",
-    color: COLORS.surface,
-    lineHeight: 32,
-  },
-  impactUnit: {
-    fontSize: FONT.xs,
-    color: "rgba(255,255,255,0.6)",
-    marginTop: 2,
-  },
-  impactDivider: {
-    width: 1,
-    height: 48,
-    backgroundColor: "rgba(255,255,255,0.2)",
-  },
-  impactCta: {
-    position: "absolute",
-    bottom: SPACE.md,
-    right: SPACE.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    opacity: 0.4,
-  },
-  impactCtaText: {
-    fontSize: FONT.xs,
-    color: COLORS.surface,
-    fontWeight: "600",
-  },
-
-  // Quick actions
-  quickActions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    paddingHorizontal: SPACE.xl,
-    gap: SPACE.md,
-    marginBottom: SPACE.xl,
-  },
-  quickAction: {
-    width: "47%",
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    padding: SPACE.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.md,
-    ...SHADOW.card,
-  },
-  quickActionIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: RADII.md,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  quickActionLabel: {
-    fontSize: FONT.md,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  quickActionSub: {
-    fontSize: FONT.xs,
-    color: COLORS.textSub,
-    marginTop: 1,
-  },
-
-  // Sections
-  section: {
-    marginBottom: SPACE.xl,
-  },
-  loader: {
-    marginTop: SPACE.xl,
-  },
-  emptyText: {
-    paddingHorizontal: SPACE.xl,
-    color: COLORS.textSub,
-    fontSize: FONT.sm,
-  },
-
-  // NGO cards
-  ngoRow: {
-    paddingHorizontal: SPACE.xl,
-    gap: SPACE.md,
-  },
-  ngoCard: {
-    width: 130,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    padding: SPACE.md,
-    ...SHADOW.card,
-    alignItems: "center",
-    gap: SPACE.sm,
-  },
-  ngoName: {
-    fontSize: FONT.sm,
-    fontWeight: "600",
-    color: COLORS.text,
+  actionLabel: {
     textAlign: "center",
-  },
-  ngoCategory: {
-    fontSize: FONT.xs,
-    color: COLORS.primary,
-    fontWeight: "500",
-    textAlign: "center",
-  },
-
-  // Update cards
-  updateCard: {
-    marginHorizontal: SPACE.xl,
-    marginBottom: SPACE.sm,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    padding: SPACE.lg,
-    ...SHADOW.card,
-    gap: SPACE.sm,
-  },
-  updateHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.md,
-  },
-  updateMeta: {
-    flex: 1,
-  },
-  updateNgo: {
-    fontSize: FONT.sm,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  updateTime: {
-    fontSize: FONT.xs,
-    color: COLORS.textSub,
-    marginTop: 1,
-  },
-  updateTitle: {
-    fontSize: FONT.md,
+    color: c.text,
+    fontSize: 13,
     fontWeight: "600",
-    color: COLORS.text,
   },
-  updateSummary: {
-    fontSize: FONT.sm,
-    color: COLORS.textSub,
-    lineHeight: 19,
+  group: { marginHorizontal: 20, gap: 10, marginBottom: 22 },
+  message: { marginHorizontal: 20, color: c.textSub },
+  update: {
+    backgroundColor: c.surface,
+    borderRadius: 16,
+    borderColor: c.border,
+    borderWidth: 1,
+    padding: 15,
+    gap: 7,
   },
-
-  bottomPad: {
-    // Clears the floating tab bar (height + its bottom offset + safe area)
-    height: 120,
-  },
+  headline: { fontSize: 17, color: c.text, fontWeight: "700" },
 });

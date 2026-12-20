@@ -325,6 +325,9 @@ export class UserService {
                 id: true,
                 title: true,
                 itemName: true,
+                imageUrl: true,
+                dropOffAddress: true,
+                dropOffInstructions: true,
                 unit: true,
                 ngo: {
                     select: {

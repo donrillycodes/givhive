@@ -17,6 +17,7 @@ export function useAuth() {
 
   useEffect(() => {
     const unsubscribe = onAuthChange(async (firebaseUser) => {
+      if (__DEV__) console.info(`[auth] ${firebaseUser ? "Saved Firebase session found" : "No Firebase session found"}`);
       if (firebaseUser) {
         try {
           const token = await getToken();
@@ -31,6 +32,14 @@ export function useAuth() {
           setUser(dbUser);
         } catch (error) {
           if (auth.currentUser?.uid !== firebaseUser.uid) return;
+          if (__DEV__) {
+            // Do not log the error object: Axios errors can contain auth headers.
+            const failure = error as { code?: string; response?: { status?: number } };
+            console.warn("[auth] Session profile check failed", {
+              code: failure.code,
+              status: failure.response?.status,
+            });
+          }
           setUser(null);
           setToken(null);
         }

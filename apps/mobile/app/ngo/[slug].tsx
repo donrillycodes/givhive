@@ -13,7 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { ngoApi, foodNeedApi } from "../../lib/api";
-import { COLORS, FONT, SHADOW, formatCategory } from "../../lib/utils";
+import { COLORS, FONT, formatCategory } from "../../lib/utils";
 import { NGOAvatar } from "../../components/shared/NGOAvatar";
 import { FoodNeedCard } from "../../components/shared/FoodNeedCard";
 import { Button } from "../../components/ui/Button";
@@ -27,19 +27,25 @@ export default function NGOProfileScreen() {
     queryKey: ["ngo", slug],
     queryFn: async () => {
       const response = await ngoApi.getOne(slug);
-      return response.data.data.ngo as NGO;
+      return response.data.data.ngo as NGO & {
+        updates?: { id: string; title: string; summary?: string }[];
+      };
     },
   });
 
-  const { data: needsData, isLoading: needsLoading } = useQuery({
+  const {
+    data: needsData,
+    isLoading: needsLoading,
+    isError: needsError,
+    refetch: reloadNeeds,
+  } = useQuery({
     queryKey: ["ngo-needs", ngoData?.slug],
     queryFn: async () => {
-      const response = await foodNeedApi.getAll({ limit: 20 });
-      const all = response.data.data as PaginatedResponse<FoodNeed>;
-      return {
-        ...all,
-        items: all.items.filter((n) => n.ngo.id === ngoData!.id),
-      };
+      const response = await foodNeedApi.getAll({
+        ngoId: ngoData!.id,
+        limit: 100,
+      });
+      return response.data.data as PaginatedResponse<FoodNeed>;
     },
     enabled: !!ngoData?.id,
   });
@@ -49,7 +55,7 @@ export default function NGOProfileScreen() {
 
   const headerOptions = {
     headerShown: true,
-    title: ngo?.name ?? "NGO Profile",
+    title: "Organisation",
     headerTintColor: COLORS.primary,
     headerStyle: { backgroundColor: COLORS.background },
     headerShadowVisible: false,
@@ -114,6 +120,19 @@ export default function NGOProfileScreen() {
           <View style={styles.hero}>
             <NGOAvatar name={ngo.name} logoUrl={ngo.logoUrl} size={80} />
             <Text style={styles.ngoName}>{ngo.name}</Text>
+            <Text
+              style={{
+                color: COLORS.primary,
+                backgroundColor: COLORS.primaryLight,
+                paddingHorizontal: 14,
+                paddingVertical: 6,
+                borderRadius: 18,
+                overflow: "hidden",
+                fontSize: 13,
+              }}
+            >
+              ✓ Reviewed organisation
+            </Text>
             <Text style={styles.ngoCategory}>
               {formatCategory(ngo.category)} · {ngo.city}, {ngo.province}
             </Text>
@@ -142,7 +161,62 @@ export default function NGOProfileScreen() {
             )}
           </View>
 
-          {/* Contact */}
+          {/* Food needs */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Open food needs</Text>
+            {needsLoading ? (
+              <ActivityIndicator color={COLORS.green} />
+            ) : needsError ? (
+              <TouchableOpacity onPress={() => void reloadNeeds()}>
+                <Text style={styles.emptyText}>
+                  Couldn’t load food needs. Tap to retry.
+                </Text>
+              </TouchableOpacity>
+            ) : needs.length === 0 ? (
+              <Text style={styles.emptyText}>
+                No open food needs at the moment
+              </Text>
+            ) : (
+              needs.map((need) => (
+                <FoodNeedCard
+                  key={need.id}
+                  need={need}
+                  variant="minimal"
+                  onPress={() => router.push(`/food-need/${need.id}` as any)}
+                />
+              ))
+            )}
+          </View>
+
+          {!!ngo.updates?.length && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Updates</Text>
+              {ngo.updates.map((u) => (
+                <TouchableOpacity
+                  style={{
+                    paddingVertical: 12,
+                    borderBottomWidth: 1,
+                    borderColor: COLORS.border,
+                  }}
+                  key={u.id}
+                  onPress={() => router.push(`/update/${u.id}`)}
+                >
+                  <Text
+                    style={{
+                      color: COLORS.primary,
+                      fontWeight: "600",
+                      fontSize: 16,
+                    }}
+                  >
+                    {u.title}
+                  </Text>
+                  {!!u.summary && (
+                    <Text style={styles.description}>{u.summary}</Text>
+                  )}
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Contact</Text>
             <View style={styles.contactRow}>
@@ -168,27 +242,6 @@ export default function NGOProfileScreen() {
                   {ngo.website}
                 </Text>
               </View>
-            )}
-          </View>
-
-          {/* Food needs */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Current Food Needs</Text>
-            {needsLoading ? (
-              <ActivityIndicator color={COLORS.green} />
-            ) : needs.length === 0 ? (
-              <Text style={styles.emptyText}>
-                No open food needs at the moment
-              </Text>
-            ) : (
-              needs.map((need) => (
-                <FoodNeedCard
-                  key={need.id}
-                  need={need}
-                  variant="minimal"
-                  onPress={() => router.push(`/food-need/${need.id}` as any)}
-                />
-              ))
             )}
           </View>
 
@@ -229,21 +282,13 @@ const styles = StyleSheet.create({
   donateButton: {
     paddingHorizontal: 40,
   },
-  section: {
-    backgroundColor: COLORS.white,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    borderRadius: 16,
-    padding: 16,
-    ...SHADOW.card,
-  },
+  section: { marginHorizontal: 20, marginVertical: 12 },
   sectionTitle: {
-    fontSize: 14,
+    fontSize: 19,
     fontWeight: "700",
-    color: COLORS.black,
-    marginBottom: 8,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
+    color: COLORS.text,
+    marginBottom: 12,
+    letterSpacing: -0.5,
   },
   description: {
     fontSize: 14,

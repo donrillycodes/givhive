@@ -128,14 +128,19 @@ export default function LoginScreen() {
 
           {/* Logo mark */}
           <View style={styles.logoWrap}>
-            <BrandLogo width={240} />
+            <BrandLogo width={126} />
           </View>
 
           {/* Heading */}
-          <View style={styles.headingBlock}>
+          <View
+            style={[
+              styles.headingBlock,
+              !router.canGoBack() && { marginTop: 88 },
+            ]}
+          >
             <Text style={styles.heading}>Welcome back</Text>
             <Text style={styles.subheading}>
-              Sign in to your GivHive account
+              Sign in to manage your food pledges.
             </Text>
           </View>
 
@@ -178,13 +183,11 @@ export default function LoginScreen() {
             />
           </View>
 
-          {/* Footer */}
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Don't have an account? </Text>
-            <TouchableOpacity onPress={() => router.push("/(auth)/register")}>
-              <Text style={styles.footerCta}>Create one</Text>
-            </TouchableOpacity>
-          </View>
+          <Button
+            variant="secondary"
+            label="Create an account"
+            onPress={() => router.push("/(auth)/register")}
+          />
           <TouchableOpacity
             onPress={openPrivacyPolicy}
             accessibilityRole="link"
@@ -220,15 +223,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   logoWrap: {
-    marginTop: SPACE["3xl"],
-    marginBottom: SPACE["2xl"],
+    position: "absolute",
+    top: 19,
+    alignSelf: "center",
   },
   headingBlock: {
+    marginTop: SPACE["3xl"],
     gap: SPACE.sm,
     marginBottom: SPACE["3xl"],
   },
   heading: {
-    fontSize: FONT["3xl"],
+    fontSize: FONT["4xl"],
+    letterSpacing: -1.2,
     fontWeight: "800",
     color: COLORS.text,
   },
@@ -248,14 +254,6 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     marginTop: SPACE.sm,
-  },
-  footer: {
-    flexDirection: "row",
-    justifyContent: "center",
-  },
-  footerText: {
-    fontSize: FONT.md,
-    color: COLORS.textSub,
   },
   footerCta: {
     fontSize: FONT.md,

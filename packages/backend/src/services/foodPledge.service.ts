@@ -84,10 +84,30 @@ export class FoodPledgeService {
       }
     }
 
-    // Create pledge and increment quantityFulfilled in a single transaction
-    // Both operations must succeed together — partial updates are not acceptable
-    const [pledge] = await db.$transaction([
-      db.foodPledge.create({
+    const pledge = await db.$transaction(async (tx) => {
+      // Check capacity on the same row update that reserves the quantity.
+      const reserved = await tx.$executeRaw`
+        UPDATE "food_needs"
+        SET "quantityFulfilled" = "quantityFulfilled" + ${input.quantityPledged},
+            "updatedAt" = ${new Date()}
+        WHERE "id" = ${foodNeed.id}
+          AND "quantityRequired" - "quantityFulfilled" >= ${input.quantityPledged}
+      `;
+
+      if (reserved === 0) {
+        const currentNeed = await tx.foodNeed.findUnique({
+          where: { id: foodNeed.id },
+          select: { quantityRequired: true, quantityFulfilled: true, unit: true },
+        });
+        if (!currentNeed) {
+          throw new AppError('Food need not found', 404);
+        }
+
+        const available = Math.max(0, currentNeed.quantityRequired - currentNeed.quantityFulfilled);
+        throw new AppError(`Only ${available} ${currentNeed.unit} still needed for this food need`, 400);
+      }
+
+      return tx.foodPledge.create({
         data: {
           donorId,
           foodNeedId: input.foodNeedId,
@@ -120,16 +140,8 @@ export class FoodPledgeService {
             },
           },
         },
-      }),
-      db.foodNeed.update({
-        where: { id: input.foodNeedId },
-        data: {
-          quantityFulfilled: {
-            increment: input.quantityPledged,
-          },
-        },
-      }),
-    ]);
+      });
+    });
 
     logger.info(
       `Food pledge created: ${pledge.id} by donor: ${donorId} for food need: ${input.foodNeedId}`
