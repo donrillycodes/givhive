@@ -63,6 +63,7 @@ export default function FoodNeedScreen() {
         dropOffDate: date?.toISOString(),
       }),
     onSuccess: () => {
+      setError("");
       setStage("sent");
       for (const key of [
         "food-need",
@@ -255,7 +256,12 @@ export default function FoodNeedScreen() {
                   accessibilityLabel="Quantity"
                   keyboardType="number-pad"
                   value={amount}
-                  onChangeText={(v) => setAmount(v.replace(/\D/g, ""))}
+                  onChangeText={(v) => {
+                    if (/^\d*$/.test(v)) {
+                      setAmount(v);
+                      setError("");
+                    }
+                  }}
                   maxLength={9}
                   style={s.amount}
                 />

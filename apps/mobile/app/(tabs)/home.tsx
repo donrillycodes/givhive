@@ -68,7 +68,15 @@ export default function HomeScreen() {
     () => void,
   ][] = [
     ["basket-outline", "Pledge food", () => search("needs")],
-    ["heart-outline", "My activity", () => router.navigate("/(tabs)/activity")],
+    [
+      "heart-outline",
+      "My activity",
+      () =>
+        router.navigate({
+          pathname: "/(tabs)/activity",
+          params: { show: "active" },
+        }),
+    ],
     ["business-outline", "NGOs", () => search("ngos")],
   ];
   if (CASH_DONATIONS_ENABLED)

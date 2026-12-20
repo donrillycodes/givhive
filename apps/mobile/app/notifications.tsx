@@ -7,20 +7,24 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Stack } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { Stack, useRouter } from "expo-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { notificationApi } from "../lib/api";
 import { COLORS, FONT, formatRelativeTime } from "../lib/utils";
 import type { Notification, PaginatedResponse } from "../types";
 
 export default function NotificationsScreen() {
+  const router = useRouter();
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["notifications"],
     queryFn: async () => {
       const response = await notificationApi.getAll({ limit: 30 });
-      return response.data.data as PaginatedResponse<Notification>;
+      return response.data.data as PaginatedResponse<
+        Notification & { referenceType?: string; referenceId?: string }
+      >;
     },
   });
 
@@ -43,6 +47,19 @@ export default function NotificationsScreen() {
   const notifications = data?.items ?? [];
   const unreadCount = notifications.filter((n) => n.status === "UNREAD").length;
 
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  const groups = [
+    {
+      title: "This week",
+      rows: notifications.filter((n) => new Date(n.createdAt) >= start),
+    },
+    {
+      title: "Earlier",
+      rows: notifications.filter((n) => new Date(n.createdAt) < start),
+    },
+  ];
   return (
     <>
       <Stack.Screen
@@ -71,9 +88,20 @@ export default function NotificationsScreen() {
       >
         {isLoading ? (
           <ActivityIndicator color={COLORS.green} style={{ marginTop: 40 }} />
+        ) : isError ? (
+          <TouchableOpacity
+            style={styles.emptyState}
+            onPress={() => void refetch()}
+          >
+            <Text>Couldn’t load notifications. Tap to retry.</Text>
+          </TouchableOpacity>
         ) : notifications.length === 0 ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyEmoji}>🔔</Text>
+            <Ionicons
+              name="notifications-outline"
+              size={36}
+              color={COLORS.primary}
+            />
             <Text style={styles.emptyTitle}>No notifications yet</Text>
             <Text style={styles.emptyMessage}>
               You will be notified about your food pledges here
@@ -81,44 +109,108 @@ export default function NotificationsScreen() {
           </View>
         ) : (
           <ScrollView showsVerticalScrollIndicator={false}>
-            {notifications.map((notification) => (
-              <TouchableOpacity
-                key={notification.id}
-                style={[
-                  styles.notificationItem,
-                  notification.status === "UNREAD" &&
-                    styles.notificationItemUnread,
-                ]}
-                onPress={() => {
-                  if (notification.status === "UNREAD") {
-                    markReadMutation.mutate(notification.id);
-                  }
-                }}
-                activeOpacity={0.7}
-              >
-                <View style={styles.notificationContent}>
-                  {notification.status === "UNREAD" && (
-                    <View style={styles.unreadDot} />
-                  )}
-                  <View
-                    style={[
-                      styles.notificationText,
-                      notification.status !== "UNREAD" && { marginLeft: 16 },
-                    ]}
-                  >
-                    <Text style={styles.notificationTitle}>
-                      {notification.title}
+            {groups.map(
+              (group) =>
+                group.rows.length > 0 && (
+                  <View key={group.title}>
+                    <Text
+                      style={{
+                        fontSize: 25,
+                        fontWeight: "700",
+                        color: COLORS.text,
+                        margin: 20,
+                      }}
+                    >
+                      {group.title}
                     </Text>
-                    <Text style={styles.notificationBody}>
-                      {notification.body}
-                    </Text>
-                    <Text style={styles.notificationTime}>
-                      {formatRelativeTime(notification.createdAt)}
-                    </Text>
+                    {group.rows.map((notification) => (
+                      <TouchableOpacity
+                        key={notification.id}
+                        style={[
+                          styles.notificationItem,
+                          notification.status === "UNREAD" &&
+                            styles.notificationItemUnread,
+                        ]}
+                        onPress={() => {
+                          if (notification.status === "UNREAD") {
+                            markReadMutation.mutate(notification.id);
+                          }
+                          const { referenceId: id, referenceType: type } =
+                            notification;
+                          if (type === "FOOD_PLEDGE")
+                            router.push({
+                              pathname: "/(tabs)/activity",
+                              params: {
+                                show: /FULFILLED|CANCELLED|EXPIRED/.test(
+                                  notification.type,
+                                )
+                                  ? "history"
+                                  : "active",
+                              },
+                            });
+                          else if (type === "DONATION")
+                            router.push({
+                              pathname: "/(tabs)/activity",
+                              params: { show: "history" },
+                            });
+                          else if (id && type === "UPDATE")
+                            router.push({
+                              pathname: "/update/[id]",
+                              params: { id },
+                            });
+                          else if (id && type === "FOOD_NEED")
+                            router.push({
+                              pathname: "/food-need/[id]",
+                              params: { id },
+                            });
+                          else if (id && type === "NGO")
+                            router.push({
+                              pathname: "/ngo/[slug]",
+                              params: { slug: id },
+                            });
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <View style={styles.notificationContent}>
+                          <Ionicons
+                            name={
+                              notification.referenceType === "UPDATE"
+                                ? "newspaper-outline"
+                                : notification.referenceType === "FOOD_PLEDGE"
+                                  ? "calendar-outline"
+                                  : "notifications-outline"
+                            }
+                            size={20}
+                            style={{ marginRight: 10 }}
+                            color={COLORS.primary}
+                          />
+                          {notification.status === "UNREAD" && (
+                            <View style={styles.unreadDot} />
+                          )}
+                          <View
+                            style={[
+                              styles.notificationText,
+                              notification.status !== "UNREAD" && {
+                                marginLeft: 16,
+                              },
+                            ]}
+                          >
+                            <Text style={styles.notificationTitle}>
+                              {notification.title}
+                            </Text>
+                            <Text style={styles.notificationBody}>
+                              {notification.body}
+                            </Text>
+                            <Text style={styles.notificationTime}>
+                              {formatRelativeTime(notification.createdAt)}
+                            </Text>
+                          </View>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
                   </View>
-                </View>
-              </TouchableOpacity>
-            ))}
+                ),
+            )}
             <View style={styles.bottomPadding} />
           </ScrollView>
         )}
@@ -145,10 +237,6 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 40,
   },
-  emptyEmoji: {
-    fontSize: 48,
-    marginBottom: 8,
-  },
   emptyTitle: {
     fontSize: 17,
     fontWeight: "600",
@@ -161,7 +249,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   notificationItem: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.background,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.grayLt,
     paddingVertical: 14,
@@ -199,7 +287,7 @@ const styles = StyleSheet.create({
   },
   notificationTime: {
     fontSize: 11,
-    color: COLORS.grayMd,
+    color: COLORS.textSub,
     marginTop: 2,
   },
   bottomPadding: {
