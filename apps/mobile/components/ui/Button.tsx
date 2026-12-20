@@ -17,7 +17,7 @@ interface ButtonProps {
 
 /**
  * Primary action button used across auth and detail screens — a filled
- * pill with a loading state and an optional trailing icon. Pass
+ * button with a loading state and an optional trailing icon. Pass
  * `variant="secondary"` for a muted/cancel-style button.
  */
 export function Button({
@@ -62,7 +62,9 @@ export function Button({
 const styles = StyleSheet.create({
   btn: {
     backgroundColor: COLORS.primary,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
+    minHeight: 52,
+    paddingHorizontal: SPACE.xl,
     paddingVertical: SPACE.lg,
     flexDirection: "row",
     alignItems: "center",
@@ -70,12 +72,16 @@ const styles = StyleSheet.create({
     gap: SPACE.sm,
   },
   btnSecondary: {
-    backgroundColor: COLORS.surfaceAlt,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   btnDisabled: {
     opacity: 0.6,
   },
   btnText: {
+    flexShrink: 1,
+    textAlign: "center",
     fontSize: FONT.base,
     fontWeight: "700",
     color: COLORS.surface,

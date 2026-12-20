@@ -5,279 +5,267 @@ import {
   StyleSheet,
   TextInput,
   ActivityIndicator,
+  ScrollView,
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useState, useEffect } from "react";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { ngoApi, foodNeedApi } from "../../lib/api";
 import { useNavigationStore } from "../../store/authStore";
-import { COLORS, FONT, SPACE, RADII, SHADOW, formatCategory } from "../../lib/utils";
+import { COLORS as c } from "../../lib/utils";
 import { useTabBarScrollHandler } from "../../lib/tabBarScroll";
-import { NGOAvatar } from "../../components/shared/NGOAvatar";
+import { OrganisationRow } from "../../components/shared/OrganisationRow";
 import { FoodNeedCard } from "../../components/shared/FoodNeedCard";
-import type { NGO, FoodNeed, PaginatedResponse } from "../../types";
+import type {
+  NGO,
+  FoodNeed,
+  PaginatedResponse,
+  PaginationMeta,
+} from "../../types";
 
-type Tab = "ngos" | "needs";
+const choices = [
+  "All",
+  "Urgent",
+  "Grains",
+  "Canned goods",
+  "Pasta",
+  "Condiments",
+  "Beverages",
+  "Other",
+] as const;
+type Filter = (typeof choices)[number];
+const nextPage = ({ meta }: { meta: PaginationMeta }) =>
+  meta.hasNextPage ? meta.page + 1 : undefined;
 
 export default function DiscoverScreen() {
   const router = useRouter();
-  const setActiveTabTitle = useNavigationStore((s) => s.setActiveTabTitle);
-  const [activeTab, setActiveTab] = useState<Tab>("ngos");
+  const { tab } = useLocalSearchParams<{ tab?: string }>();
+  const title = useNavigationStore((s) => s.setActiveTabTitle);
+  const [organisations, setOrganisations] = useState(tab === "ngos");
+  const [filter, setFilter] = useState<Filter>(
+    tab === "urgent" ? "Urgent" : "All",
+  );
   const [search, setSearch] = useState("");
-  const tabBarScrollHandler = useTabBarScrollHandler();
-
+  const scroll = useTabBarScrollHandler();
   useFocusEffect(
     useCallback(() => {
-      setActiveTabTitle("Search");
-    }, [setActiveTabTitle]),
+      title("Search");
+    }, [title]),
   );
-
-  const { data: ngosData, isLoading: ngosLoading } = useQuery({
-    queryKey: ["all-ngos", search],
-    queryFn: async () => {
-      const res = await ngoApi.getAll({
-        search: search || undefined,
-        limit: 20,
-      });
-      return res.data.data as PaginatedResponse<NGO>;
-    },
+  useEffect(() => {
+    if (!tab) return;
+    setOrganisations(tab === "ngos");
+    setFilter(tab === "urgent" ? "Urgent" : "All");
+    setSearch("");
+    router.setParams({ tab: undefined });
+  }, [tab, router]);
+  const term = search.trim();
+  const ngos = useInfiniteQuery({
+    queryKey: ["all-ngos", term],
+    initialPageParam: 1,
+    getNextPageParam: nextPage,
+    enabled: organisations,
+    queryFn: async ({ pageParam }) =>
+      (await ngoApi.getAll({ search: term || undefined, page: pageParam })).data
+        .data as PaginatedResponse<NGO>,
   });
-
-  const { data: needsData, isLoading: needsLoading } = useQuery({
-    queryKey: ["all-needs", search],
-    queryFn: async () => {
-      const res = await foodNeedApi.getAll({
-        search: search || undefined,
-        limit: 20,
-      });
-      return res.data.data as PaginatedResponse<FoodNeed>;
-    },
-    enabled: activeTab === "needs",
+  const needs = useInfiniteQuery({
+    queryKey: ["all-needs", term, filter],
+    initialPageParam: 1,
+    getNextPageParam: nextPage,
+    enabled: !organisations,
+    queryFn: async ({ pageParam }) =>
+      (
+        await foodNeedApi.getAll({
+          search: term || undefined,
+          page: pageParam,
+          isUrgent: filter === "Urgent" || undefined,
+          category:
+            filter === "Urgent" || filter === "All"
+              ? undefined
+              : filter.toUpperCase().replace(" ", "_"),
+        })
+      ).data.data as PaginatedResponse<FoodNeed>,
   });
-
-  const ngos = ngosData?.items ?? [];
-  const needs = needsData?.items ?? [];
-
+  const results = organisations ? ngos : needs;
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.title}>Discover</Text>
-
-        {/* Search */}
-        <View style={styles.searchBar}>
-          <Ionicons name="search-outline" size={18} color={COLORS.textSub} />
-          <TextInput
-            style={styles.searchInput}
-            value={search}
-            onChangeText={setSearch}
-            placeholder={
-              activeTab === "ngos" ? "Search NGOs..." : "Search food needs..."
-            }
-            placeholderTextColor={COLORS.textHint}
-            returnKeyType="search"
-          />
-          {search.length > 0 && (
-            <TouchableOpacity onPress={() => setSearch("")}>
-              <Ionicons name="close-circle" size={18} color={COLORS.textSub} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Tabs */}
-        <View style={styles.tabs}>
+    <SafeAreaView style={s.page}>
+      <Text style={s.title}>Search</Text>
+      <View style={s.search}>
+        <Ionicons name="search-outline" size={20} color={c.textSub} />
+        <TextInput
+          style={s.input}
+          value={search}
+          onChangeText={setSearch}
+          placeholder={
+            organisations ? "Find an organisation" : "Search food needs"
+          }
+          placeholderTextColor={c.textSub}
+          returnKeyType="search"
+        />
+        {!!search && (
           <TouchableOpacity
-            style={[styles.tab, activeTab === "ngos" && styles.tabActive]}
-            onPress={() => setActiveTab("ngos")}
+            hitSlop={10}
+            accessibilityLabel="Clear search"
+            onPress={() => setSearch("")}
           >
-            <Text
-              style={[
-                styles.tabText,
-                activeTab === "ngos" && styles.tabTextActive,
-              ]}
-            >
-              NGOs
-            </Text>
+            <Ionicons name="close-circle" size={19} color={c.textSub} />
           </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.tab, activeTab === "needs" && styles.tabActive]}
-            onPress={() => setActiveTab("needs")}
-          >
-            <Text
-              style={[
-                styles.tabText,
-                activeTab === "needs" && styles.tabTextActive,
-              ]}
-            >
-              Food Needs
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* List */}
-      <Animated.ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.list}
-        keyboardShouldPersistTaps="handled"
-        onScroll={tabBarScrollHandler}
-        scrollEventThrottle={16}
-      >
-        {activeTab === "ngos" ? (
-          ngosLoading ? (
-            <ActivityIndicator color={COLORS.primary} style={styles.loader} />
-          ) : ngos.length === 0 ? (
-            <Text style={styles.empty}>No NGOs found</Text>
-          ) : (
-            ngos.map((ngo) => (
-              <TouchableOpacity
-                key={ngo.id}
-                style={styles.card}
-                onPress={() => router.push(`/ngo/${ngo.slug}` as any)}
-                activeOpacity={0.75}
-              >
-                <NGOAvatar name={ngo.name} logoUrl={ngo.logoUrl} />
-                <View style={styles.cardContent}>
-                  <Text style={styles.cardTitle}>{ngo.name}</Text>
-                  <Text style={styles.cardCategory}>
-                    {formatCategory(ngo.category)} · {ngo.city}
-                  </Text>
-                  <Text style={styles.cardDesc} numberOfLines={2}>
-                    {ngo.description}
-                  </Text>
-                </View>
-                <Ionicons
-                  name="chevron-forward"
-                  size={18}
-                  color={COLORS.textHint}
-                />
-              </TouchableOpacity>
-            ))
-          )
-        ) : needsLoading ? (
-          <ActivityIndicator color={COLORS.primary} style={styles.loader} />
-        ) : needs.length === 0 ? (
-          <Text style={styles.empty}>No food needs found</Text>
-        ) : (
-          needs.map((need) => (
-            <FoodNeedCard
-              key={need.id}
-              need={need}
-              variant="compact"
-              onPress={() => router.push(`/food-need/${need.id}` as any)}
-            />
-          ))
         )}
-        <View style={styles.bottomPad} />
+      </View>
+      <View style={s.tabs}>
+        {["Food needs", "Organisations"].map((label, i) => {
+          const selected = organisations === (i === 1);
+          return (
+            <TouchableOpacity
+              key={label}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              style={[s.tab, selected && s.selected]}
+              onPress={() => {
+                if (!selected) {
+                  setOrganisations(i === 1);
+                  setSearch("");
+                }
+              }}
+            >
+              <Text style={[s.text, selected && { color: c.primaryDark }]}>
+                {label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      {!organisations && (
+        <ScrollView
+          horizontal
+          style={{ flexGrow: 0, flexShrink: 0 }}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={s.filters}
+        >
+          {choices.map((f) => (
+            <TouchableOpacity
+              key={f}
+              accessibilityState={{ selected: filter === f }}
+              hitSlop={4}
+              onPress={() => setFilter(f)}
+              style={[s.chip, filter === f && s.active]}
+            >
+              <Text style={[s.chipText, filter === f && { color: c.surface }]}>
+                {f}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
+      <Animated.ScrollView
+        key={String(organisations) + filter + term}
+        onScroll={scroll}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={s.list}
+      >
+        {results.isLoading ? (
+          <ActivityIndicator color={c.primary} />
+        ) : results.data?.pages[0].items.length ? (
+          organisations ? (
+            ngos.data?.pages
+              .flatMap((p) => p.items)
+              .map((ngo) => <OrganisationRow ngo={ngo} key={ngo.id} />)
+          ) : (
+            needs.data?.pages
+              .flatMap((p) => p.items)
+              .map((need) => (
+                <FoodNeedCard
+                  key={need.id}
+                  need={need}
+                  onPress={() => router.push(`/food-need/${need.id}`)}
+                />
+              ))
+          )
+        ) : (
+          !results.isError && (
+            <Text style={s.text}>
+              {organisations
+                ? "No organisations found."
+                : "No matching food requests."}
+            </Text>
+          )
+        )}
+        {results.isError ? (
+          <TouchableOpacity onPress={() => void results.refetch()}>
+            <Text style={s.text}>Couldn’t load results. Tap to retry.</Text>
+          </TouchableOpacity>
+        ) : (
+          results.hasNextPage && (
+            <TouchableOpacity
+              disabled={results.isFetchingNextPage}
+              onPress={() => void results.fetchNextPage()}
+            >
+              <Text style={s.text}>
+                {results.isFetchingNextPage ? "Loading…" : "Show more"}
+              </Text>
+            </TouchableOpacity>
+          )
+        )}
       </Animated.ScrollView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  header: {
-    paddingHorizontal: SPACE.xl,
-    paddingTop: SPACE.xl,
-    paddingBottom: SPACE.md,
-    gap: SPACE.md,
-  },
+const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: c.background },
   title: {
-    fontSize: FONT["2xl"],
-    fontWeight: "800",
-    color: COLORS.text,
+    fontSize: 34,
+    fontWeight: "700",
+    letterSpacing: -1.4,
+    color: c.text,
+    margin: 20,
   },
-  searchBar: {
+  search: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
+    marginHorizontal: 20,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: SPACE.md,
-    gap: SPACE.sm,
-    height: 46,
+    borderColor: c.border,
+    borderRadius: 13,
+    backgroundColor: c.surface,
+    gap: 10,
+    paddingHorizontal: 14,
   },
-  searchInput: {
-    flex: 1,
-    fontSize: FONT.base,
-    color: COLORS.text,
-    paddingVertical: 0,
-  },
+  input: { flex: 1, minHeight: 50, fontSize: 16, color: c.text },
   tabs: {
     flexDirection: "row",
-    gap: SPACE.sm,
+    backgroundColor: c.surfaceAlt,
+    borderRadius: 14,
+    padding: 4,
+    margin: 20,
   },
-  tab: {
-    paddingHorizontal: SPACE.xl,
-    paddingVertical: SPACE.sm,
-    borderRadius: RADII.full,
-    backgroundColor: COLORS.surface,
+  tab: { flex: 1, borderRadius: 11, minHeight: 42, justifyContent: "center" },
+  selected: {
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: c.border,
   },
-  tabActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  tabText: {
-    fontSize: FONT.md,
+  text: {
+    fontSize: 15,
     fontWeight: "600",
-    color: COLORS.textSub,
-  },
-  tabTextActive: {
-    color: COLORS.surface,
-  },
-  list: {
-    paddingHorizontal: SPACE.xl,
-    paddingTop: SPACE.sm,
-    gap: SPACE.sm,
-  },
-  loader: {
-    marginTop: SPACE["3xl"],
-  },
-  empty: {
+    color: c.textSub,
     textAlign: "center",
-    color: COLORS.textSub,
-    fontSize: FONT.base,
-    marginTop: SPACE["3xl"],
+    paddingVertical: 8,
   },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    ...SHADOW.card,
-    padding: SPACE.md,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.md,
+  filters: { gap: 9, paddingHorizontal: 20, paddingVertical: 4 },
+  chip: {
+    borderRadius: 24,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
   },
-  cardContent: {
-    flex: 1,
-    gap: 4,
-  },
-  cardTitle: {
-    fontSize: FONT.md,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  cardCategory: {
-    fontSize: FONT.sm,
-    color: COLORS.primary,
-    fontWeight: "500",
-  },
-  cardDesc: {
-    fontSize: FONT.sm,
-    color: COLORS.textSub,
-    lineHeight: 18,
-  },
-  bottomPad: {
-    // Clears the floating tab bar (height + its bottom offset + safe area)
-    height: 120,
-  },
+  active: { backgroundColor: c.primaryDark, borderColor: c.primaryDark },
+  chipText: { fontSize: 13, fontWeight: "600", color: c.text },
+  list: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 126, gap: 14 },
 });

@@ -34,14 +34,18 @@ interface TabMeta {
 // Keyed by route name so we don't rely on React Navigation's built-in
 // icon/label layout.
 const TAB_META: Record<string, TabMeta> = {
-  home: { icon: "home-outline", iconFocused: "home", label: "Home" },
+  home: { icon: "home-outline", iconFocused: "home-outline", label: "Home" },
   discover: { icon: "search-outline", iconFocused: "search", label: "Search" },
   activity: {
-    icon: "receipt-outline",
-    iconFocused: "receipt",
+    icon: "heart-outline",
+    iconFocused: "heart",
     label: "Activity",
   },
-  profile: { icon: "person-outline", iconFocused: "person", label: "Account" },
+  profile: {
+    icon: "person-outline",
+    iconFocused: "person-outline",
+    label: "Account",
+  },
 };
 
 // Glass look per color scheme — kept local to the tab bar rather than the

@@ -34,12 +34,11 @@ export default function NGOProfileScreen() {
   const { data: needsData, isLoading: needsLoading } = useQuery({
     queryKey: ["ngo-needs", ngoData?.slug],
     queryFn: async () => {
-      const response = await foodNeedApi.getAll({ limit: 20 });
-      const all = response.data.data as PaginatedResponse<FoodNeed>;
-      return {
-        ...all,
-        items: all.items.filter((n) => n.ngo.id === ngoData!.id),
-      };
+      const response = await foodNeedApi.getAll({
+        ngoId: ngoData!.id,
+        limit: 100,
+      });
+      return response.data.data as PaginatedResponse<FoodNeed>;
     },
     enabled: !!ngoData?.id,
   });
@@ -49,7 +48,7 @@ export default function NGOProfileScreen() {
 
   const headerOptions = {
     headerShown: true,
-    title: ngo?.name ?? "NGO Profile",
+    title: "Organisation",
     headerTintColor: COLORS.primary,
     headerStyle: { backgroundColor: COLORS.background },
     headerShadowVisible: false,
@@ -143,6 +142,27 @@ export default function NGOProfileScreen() {
           </View>
 
           {/* Contact */}
+          {/* Food needs */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Open food needs</Text>
+            {needsLoading ? (
+              <ActivityIndicator color={COLORS.green} />
+            ) : needs.length === 0 ? (
+              <Text style={styles.emptyText}>
+                No open food needs at the moment
+              </Text>
+            ) : (
+              needs.map((need) => (
+                <FoodNeedCard
+                  key={need.id}
+                  need={need}
+                  variant="minimal"
+                  onPress={() => router.push(`/food-need/${need.id}` as any)}
+                />
+              ))
+            )}
+          </View>
+
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Contact</Text>
             <View style={styles.contactRow}>
@@ -168,27 +188,6 @@ export default function NGOProfileScreen() {
                   {ngo.website}
                 </Text>
               </View>
-            )}
-          </View>
-
-          {/* Food needs */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Current Food Needs</Text>
-            {needsLoading ? (
-              <ActivityIndicator color={COLORS.green} />
-            ) : needs.length === 0 ? (
-              <Text style={styles.emptyText}>
-                No open food needs at the moment
-              </Text>
-            ) : (
-              needs.map((need) => (
-                <FoodNeedCard
-                  key={need.id}
-                  need={need}
-                  variant="minimal"
-                  onPress={() => router.push(`/food-need/${need.id}` as any)}
-                />
-              ))
             )}
           </View>
 

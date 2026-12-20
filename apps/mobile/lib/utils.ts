@@ -1,27 +1,27 @@
 // ── Harvest Design Tokens ──────────────────────────────────────────────────────
 export const COLORS = {
   // Primary — forest green
-  primary: "#2A6041",
-  primaryDark: "#1A4A30",
-  primaryLight: "#E8F4EE",
+  primary: "#355F4D",
+  primaryDark: "#203E33",
+  primaryLight: "#E8F0EC",
 
   // Accent — warm orange (urgency, highlights)
   accent: "#E8793A",
   accentLight: "#FEF0E8",
 
   // Surfaces
-  background: "#FAFAF7",
+  background: "#F7F9F8",
   surface: "#FFFFFF",
-  surfaceAlt: "#F4F4F0",
+  surfaceAlt: "#EBF0ED",
 
   // Typography
-  text: "#1C1C1C",
-  textSub: "#6B7280",
-  textHint: "#9CA3AF",
+  text: "#192923",
+  textSub: "#51605A",
+  textHint: "#68766F",
 
   // Borders
-  border: "#E8E8E4",
-  borderStrong: "#D0D0CC",
+  border: "#DDE4DF",
+  borderStrong: "#C4CFC9",
 
   // Semantic
   success: "#16A34A",
@@ -36,14 +36,14 @@ export const COLORS = {
   orange: "#E8793A",
   orangeDk: "#C9622A",
   orangeLt: "#FEF0E8",
-  greenDk: "#1A4A30",
-  green: "#2A6041",
-  greenLt: "#E8F4EE", // was '#6B8B6B' — now a proper light tint
+  greenDk: "#203E33",
+  green: "#355F4D",
+  greenLt: "#E8F0EC", // was '#6B8B6B' — now a proper light tint
   white: "#FFFFFF",
-  black: "#1C1C1C",
-  gray: "#6B7280",
-  grayMd: "#E8E8E4",
-  grayLt: "#F4F4F0",
+  black: "#192923",
+  gray: "#51605A",
+  grayMd: "#DDE4DF",
+  grayLt: "#EBF0ED",
   red: "#DC2626",
   amber: "#D97706",
   blue: "#3B4DBF",

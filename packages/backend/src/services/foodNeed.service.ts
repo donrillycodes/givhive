@@ -196,7 +196,15 @@ export class FoodNeedService {
       throw new AppError('Food need not found', 404);
     }
 
-    return foodNeed;
+    // The legacy counter reserves capacity at pledge creation, before delivery.
+    const received = await db.foodPledge.aggregate({
+      where: { foodNeedId, status: 'FULFILLED' },
+      _sum: { quantityPledged: true },
+    });
+    return {
+      ...foodNeed,
+      quantityReceived: received._sum.quantityPledged ?? 0,
+    };
   }
 
   // Get all open food needs — public with filters
