@@ -1,4 +1,3 @@
-import { SafetyActions } from "../../components/safety/SafetyActions";
 import {
   View,
   Text,
@@ -7,514 +6,522 @@ import {
   StyleSheet,
   ActivityIndicator,
   TextInput,
-  Alert,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState, useRef } from "react";
+import { Ionicons } from "@expo/vector-icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { foodNeedApi } from "../../lib/api";
-import {
-  COLORS,
-  FONT,
-  SHADOW,
-  formatDate,
-  getProgress,
-  formatCategory,
-} from "../../lib/utils";
-import { Badge } from "../../components/ui/Badge";
-import { ProgressBar } from "../../components/ui/ProgressBar";
+import { COLORS as c, formatDate } from "../../lib/utils";
+import { canPledge, proposedTime, remaining } from "../../lib/pledge";
 import { Button } from "../../components/ui/Button";
+import { FoodPhoto, FoodProgress } from "../../components/shared/FoodNeedCard";
+import { SafetyActions } from "../../components/safety/SafetyActions";
 import type { FoodNeed } from "../../types";
+
+type RequestDetails = FoodNeed & {
+  quantityReceived?: number;
+  ngo: FoodNeed["ngo"] & { address?: string };
+};
+type Stage = "details" | "form" | "review" | "sent";
+const titles = {
+  details: "Food request",
+  form: "Your pledge",
+  review: "Review pledge",
+  sent: "Pledge sent",
+};
 
 export default function FoodNeedScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const [quantity, setQuantity] = useState("");
+  const client = useQueryClient();
+  const [stage, setStage] = useState<Stage>("details");
+  const [amount, setAmount] = useState("1");
   const [notes, setNotes] = useState("");
-  const [dropOffDate, setDropOffDate] = useState("");
-  const [showPledgeForm, setShowPledgeForm] = useState(false);
-  const [showDatePicker, setShowDatePicker] = useState(false);
-
-  const { data: need, isLoading } = useQuery({
+  const [day, setDay] = useState<Date>();
+  const [picker, setPicker] = useState(false);
+  const [error, setError] = useState("");
+  const submitting = useRef(false);
+  const quantity = Number(amount);
+  const query = useQuery({
     queryKey: ["food-need", id],
-    queryFn: async () => {
-      const response = await foodNeedApi.getOne(id);
-      return response.data.data.foodNeed as FoodNeed;
-    },
+    queryFn: async () =>
+      (await foodNeedApi.getOne(id)).data.data.foodNeed as RequestDetails,
   });
-
-  const headerOptions = {
-    headerShown: true,
-    title: need?.title ?? "Food Need",
-    headerTintColor: COLORS.primary,
-    headerStyle: { backgroundColor: COLORS.background },
-    headerShadowVisible: false,
-    headerTitleStyle: {
-      fontSize: FONT.base,
-      fontWeight: "700" as const,
-      color: COLORS.text,
-    },
-  };
-
-  const pledgeMutation = useMutation({
-    mutationFn: () =>
+  const need = query.data;
+  const mutation = useMutation({
+    mutationFn: (date: Date | undefined) =>
       foodNeedApi.pledge({
         foodNeedId: id,
-        quantityPledged: parseInt(quantity),
-        notes: notes || undefined,
-        dropOffDate: dropOffDate || undefined,
+        quantityPledged: quantity,
+        notes: notes.trim() || undefined,
+        dropOffDate: date?.toISOString(),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["food-need", id] });
-      queryClient.invalidateQueries({ queryKey: ["my-pledges"] });
-      setShowPledgeForm(false);
-      setQuantity("");
-      setNotes("");
-      setDropOffDate("");
-      Alert.alert(
-        "Pledge submitted! 🎉",
-        "Thank you for your pledge. The NGO will confirm your drop off details.",
-        [{ text: "OK" }],
-      );
+      setStage("sent");
+      for (const key of [
+        "food-need",
+        "my-pledges",
+        "all-needs",
+        "ngo-needs",
+        "featured-ngos",
+        "all-ngos",
+      ])
+        void client.invalidateQueries({ queryKey: [key] });
     },
-    onError: () => {
-      Alert.alert("Failed", "Could not submit pledge. Please try again.");
+    onError: (failure: { response?: { data?: { message?: string } } }) => {
+      submitting.current = false;
+      setError(
+        failure.response?.data?.message ??
+          "Couldn’t confirm your pledge. Check My activity before retrying.",
+      );
+      void query.refetch();
     },
   });
-
-  const handlePledge = () => {
-    if (!quantity || parseInt(quantity) <= 0) {
-      Alert.alert("Invalid quantity", "Please enter a valid quantity.");
+  const change = (to: Stage) => {
+    setStage(to);
+    setPicker(false);
+    setError("");
+  };
+  const back = () => {
+    if (stage === "review") change("form");
+    else if (stage === "form") change("details");
+    else if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/home");
+  };
+  const advance = () => {
+    if (!need || submitting.current) return;
+    if (!canPledge(need, quantity)) {
+      setError("Choose a whole number within the amount still needed.");
       return;
     }
-    pledgeMutation.mutate();
+    const date = day ? proposedTime(day, need.deadline) : undefined;
+    if (date === null) {
+      setError(
+        "Choose another date before the deadline or clear your proposed date.",
+      );
+      return;
+    }
+    if (stage === "form") change("review");
+    else if (stage === "review") {
+      submitting.current = true;
+      mutation.mutate(date);
+    }
   };
-
-  if (isLoading) {
-    return (
-      <>
-        <Stack.Screen options={headerOptions} />
-        <SafeAreaView
-          style={styles.container}
-          edges={["bottom", "left", "right"]}
-        >
-          <ActivityIndicator color={COLORS.green} style={{ marginTop: 40 }} />
-        </SafeAreaView>
-      </>
-    );
-  }
-
-  if (!need) {
-    return (
-      <>
-        <Stack.Screen options={headerOptions} />
-        <SafeAreaView
-          style={styles.container}
-          edges={["bottom", "left", "right"]}
-        >
-          <View style={styles.errorState}>
-            <Text style={styles.errorText}>Food need not found</Text>
-            <TouchableOpacity onPress={() => router.back()}>
-              <Text style={styles.backLink}>Go back</Text>
-            </TouchableOpacity>
-          </View>
-        </SafeAreaView>
-      </>
-    );
-  }
-
-  const progress = getProgress(need.quantityFulfilled, need.quantityRequired);
-  const remaining = need.quantityRequired - need.quantityFulfilled;
-
-  return (
-    <>
-      <Stack.Screen options={headerOptions} />
-      <SafeAreaView
-        style={styles.container}
-        edges={["bottom", "left", "right"]}
+  const dateLabel = day ? formatDate(day) : "Arrange with organisation";
+  const address =
+    need?.dropOffAddress ||
+    need?.ngo.address ||
+    "Confirm with the organisation";
+  const available = need && canPledge(need, 1);
+  const header = (
+    <View style={s.header}>
+      <TouchableOpacity
+        disabled={mutation.isPending}
+        onPress={back}
+        style={s.back}
+        accessibilityLabel="Back"
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={{ flex: 1 }}
-        >
-          <ScrollView showsVerticalScrollIndicator={false}>
-            {/* Hero */}
-            <View style={styles.hero}>
-              <View style={styles.iconContainer}>
-                <Text style={styles.icon}>📦</Text>
-              </View>
-
-              <View style={styles.badges}>
-                {need.isUrgent && (
-                  <Badge label="🚨 URGENT" bg="#FEE2E2" color={COLORS.red} />
-                )}
-                <Badge
-                  label={formatCategory(need.itemCategory)}
-                  bg={COLORS.greenLt}
-                  color={COLORS.green}
-                  textStyle={{ fontWeight: "600" }}
-                />
-              </View>
-
-              <Text style={styles.title}>{need.title}</Text>
-              <Text style={styles.ngoName}>{need.ngo.name}</Text>
-            </View>
-
-            {/* Progress */}
-            <View style={styles.section}>
-              <View style={styles.progressHeader}>
-                <Text style={styles.sectionTitle}>Progress</Text>
-                <Text style={styles.progressPercent}>{progress}%</Text>
-              </View>
-              <ProgressBar
-                percent={progress}
-                height={8}
-                style={styles.progressBarSpacing}
-              />
-              <View style={styles.progressStats}>
-                <Text style={styles.progressStat}>
-                  <Text style={styles.progressStatBold}>
-                    {need.quantityFulfilled}
-                  </Text>{" "}
-                  {need.unit} pledged
-                </Text>
-                <Text style={styles.progressStat}>
-                  <Text style={styles.progressStatBold}>{remaining}</Text>{" "}
-                  {need.unit} remaining
-                </Text>
-              </View>
-            </View>
-
-            {/* Details */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Details</Text>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Item</Text>
-                <Text style={styles.detailValue}>{need.itemName}</Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Quantity needed</Text>
-                <Text style={styles.detailValue}>
-                  {need.quantityRequired} {need.unit}
-                </Text>
-              </View>
-              {need.deadline && (
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Deadline</Text>
-                  <Text style={styles.detailValue}>
-                    {formatDate(need.deadline)}
-                  </Text>
-                </View>
-              )}
-              {need.dropOffAddress && (
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Drop off</Text>
-                  <Text style={styles.detailValue}>{need.dropOffAddress}</Text>
-                </View>
-              )}
-              {need.dropOffInstructions && (
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Instructions</Text>
-                  <Text style={styles.detailValue}>
-                    {need.dropOffInstructions}
-                  </Text>
-                </View>
-              )}
-              {need.description && (
-                <View
-                  style={[
-                    styles.detailRow,
-                    { flexDirection: "column", gap: 4 },
-                  ]}
-                >
-                  <Text style={styles.detailLabel}>Description</Text>
-                  <Text style={styles.detailValue}>{need.description}</Text>
-                </View>
-              )}
-            </View>
-
-            {/* Pledge form */}
-            {need.status === "OPEN" && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Make a Pledge</Text>
-
-                {!showPledgeForm ? (
-                  <Button
-                    label="📦 Pledge Food Items"
-                    onPress={() => setShowPledgeForm(true)}
-                  />
-                ) : (
-                  <View style={styles.pledgeForm}>
-                    <View style={styles.field}>
-                      <Text style={styles.fieldLabel}>
-                        Quantity ({need.unit}){" "}
-                        <Text style={styles.required}>*</Text>
-                      </Text>
-                      <TextInput
-                        style={styles.input}
-                        value={quantity}
-                        onChangeText={setQuantity}
-                        placeholder={`Max ${remaining} ${need.unit}`}
-                        placeholderTextColor={COLORS.grayMd}
-                        keyboardType="numeric"
-                      />
-                    </View>
-
-                    <View style={styles.field}>
-                      <Text style={styles.fieldLabel}>
-                        Planned drop off date
-                      </Text>
-                      <TouchableOpacity
-                        style={styles.input}
-                        onPress={() => setShowDatePicker(true)}
-                      >
-                        <Text
-                          style={{
-                            color: dropOffDate ? COLORS.black : COLORS.grayMd,
-                            fontSize: 14,
-                          }}
-                        >
-                          {dropOffDate || "Select a date"}
-                        </Text>
-                      </TouchableOpacity>
-                      {showDatePicker && (
-                        <DateTimePicker
-                          value={
-                            dropOffDate ? new Date(dropOffDate) : new Date()
-                          }
-                          mode="date"
-                          minimumDate={new Date()}
-                          onChange={(event, date) => {
-                            setShowDatePicker(false);
-                            if (date) {
-                              setDropOffDate(date.toISOString().split("T")[0]);
-                            }
-                          }}
-                        />
-                      )}
-                    </View>
-
-                    <View style={styles.field}>
-                      <Text style={styles.fieldLabel}>Notes (optional)</Text>
-                      <TextInput
-                        style={[styles.input, styles.textArea]}
-                        value={notes}
-                        onChangeText={setNotes}
-                        placeholder="Any notes for the NGO..."
-                        placeholderTextColor={COLORS.grayMd}
-                        multiline
-                        numberOfLines={3}
-                      />
-                    </View>
-
-                    <View style={styles.formButtons}>
-                      <Button
-                        label="Submit Pledge"
-                        loadingLabel="Submitting..."
-                        loading={pledgeMutation.isPending}
-                        onPress={handlePledge}
-                        style={styles.flexButton}
-                      />
-                      <Button
-                        label="Cancel"
-                        variant="secondary"
-                        onPress={() => setShowPledgeForm(false)}
-                        style={styles.flexButton}
-                      />
-                    </View>
-                  </View>
-                )}
-              </View>
-            )}
-
-            {need.status !== "OPEN" && (
-              <View style={styles.closedBanner}>
-                <Text style={styles.closedText}>
-                  This food need is {need.status.toLowerCase()} and no longer
-                  accepting pledges.
-                </Text>
-              </View>
-            )}
-
-            <SafetyActions targetType="FOOD_NEED" targetId={need.id} ngoId={need.ngo.id} />
-          <View style={styles.bottomPadding} />
-          </ScrollView>
-        </KeyboardAvoidingView>
+        <Ionicons name="arrow-back" size={20} color={c.text} />
+      </TouchableOpacity>
+      <Text style={s.label}>{titles[stage]}</Text>
+      <View style={{ width: 42 }} />
+    </View>
+  );
+  if (!need)
+    return (
+      <SafeAreaView style={s.page}>
+        {header}
+        {query.isLoading ? (
+          <ActivityIndicator color={c.primary} />
+        ) : (
+          <Button
+            variant="secondary"
+            label="Couldn’t load request. Retry"
+            onPress={() => void query.refetch()}
+          />
+        )}
       </SafeAreaView>
-    </>
+    );
+  const left = remaining(need);
+  const summary = (
+    <View style={s.row}>
+      <FoodPhoto item={need} style={s.thumb} />
+      <View style={{ flex: 1, gap: 5 }}>
+        <Text style={s.label}>{need.title}</Text>
+        <Text style={s.body}>
+          {stage === "form" ? need.ngo.name : quantity + " " + need.unit}
+        </Text>
+      </View>
+    </View>
+  );
+  return (
+    <SafeAreaView style={s.page}>
+      {stage !== "sent" && header}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <ScrollView
+          key={stage}
+          contentContainerStyle={s.content}
+          keyboardShouldPersistTaps="handled"
+        >
+          {stage === "details" && (
+            <>
+              <View>
+                <FoodPhoto item={need} style={s.hero} />
+                {need.isUrgent && <Text style={s.urgent}>◷ Urgent</Text>}
+              </View>
+              <View style={{ gap: 8 }}>
+                <Text style={s.title}>{need.title}</Text>
+                <TouchableOpacity
+                  style={s.row}
+                  onPress={() => router.push(`/ngo/${need.ngo.slug}`)}
+                >
+                  <Text style={s.link}>{need.ngo.name}</Text>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={16}
+                    color={c.primary}
+                  />
+                </TouchableOpacity>
+              </View>
+              <View style={{ gap: 8 }}>
+                <FoodProgress need={need} />
+                {need.quantityReceived != null && (
+                  <Text style={s.body}>
+                    {need.quantityReceived} {need.unit} received
+                  </Text>
+                )}
+              </View>
+              {!!need.description && (
+                <Text style={s.body}>{need.description}</Text>
+              )}
+              <View style={s.rule} />
+              {need.deadline && (
+                <View style={s.row}>
+                  <Ionicons
+                    name="calendar-outline"
+                    size={22}
+                    color={c.primary}
+                  />
+                  <Text style={s.label}>
+                    Needed by {formatDate(need.deadline)}
+                  </Text>
+                </View>
+              )}
+              <View style={s.row}>
+                <Ionicons name="location-outline" size={22} color={c.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.label}>{address}</Text>
+                  {!!need.dropOffInstructions && (
+                    <Text style={s.body}>{need.dropOffInstructions}</Text>
+                  )}
+                </View>
+              </View>
+              <SafetyActions
+                targetType="FOOD_NEED"
+                targetId={need.id}
+                ngoId={need.ngo.id}
+              />
+            </>
+          )}
+          {stage === "form" && (
+            <>
+              {summary}
+              <View style={s.rule} />
+              <View style={{ gap: 6 }}>
+                <Text style={s.heading}>How much can you give?</Text>
+                <Text style={s.body}>
+                  Up to {left} {need.unit} still needed
+                </Text>
+              </View>
+              <View style={[s.card, s.row]}>
+                <TouchableOpacity
+                  style={s.step}
+                  disabled={quantity <= 1}
+                  accessibilityLabel="Decrease quantity"
+                  onPress={() => setAmount(String(Math.max(1, quantity - 1)))}
+                >
+                  <Ionicons name="remove" size={22} color={c.primaryDark} />
+                </TouchableOpacity>
+                <TextInput
+                  accessibilityLabel="Quantity"
+                  keyboardType="number-pad"
+                  value={amount}
+                  onChangeText={(v) => setAmount(v.replace(/\D/g, ""))}
+                  maxLength={9}
+                  style={s.amount}
+                />
+                <Text style={s.label}>{need.unit}</Text>
+                <TouchableOpacity
+                  style={s.step}
+                  disabled={quantity >= left}
+                  accessibilityLabel="Increase quantity"
+                  onPress={() =>
+                    setAmount(String(Math.min(left, quantity + 1)))
+                  }
+                >
+                  <Ionicons name="add" size={22} color={c.primaryDark} />
+                </TouchableOpacity>
+              </View>
+              <Text style={s.label}>Proposed drop-off</Text>
+              <TouchableOpacity
+                style={[s.card, s.row]}
+                onPress={() => setPicker(!picker)}
+              >
+                <Text style={[s.body, { flex: 1 }]}>
+                  {day ? dateLabel : "Choose a date (optional)"}
+                </Text>
+                <Ionicons name="calendar-outline" color={c.primary} size={20} />
+              </TouchableOpacity>
+              {picker && available && (
+                <DateTimePicker
+                  mode="date"
+                  display={Platform.OS === "ios" ? "inline" : "default"}
+                  themeVariant="light"
+                  accentColor={c.primary}
+                  value={day ?? new Date()}
+                  minimumDate={new Date()}
+                  maximumDate={
+                    need.deadline ? new Date(need.deadline) : undefined
+                  }
+                  onChange={(event, date) => {
+                    setPicker(false);
+                    if (event.type === "set" && date) setDay(date);
+                  }}
+                />
+              )}
+              {day && (
+                <TouchableOpacity
+                  onPress={() => {
+                    setDay(undefined);
+                    setPicker(false);
+                  }}
+                >
+                  <Text style={s.link}>Clear date</Text>
+                </TouchableOpacity>
+              )}
+              <Text style={s.label}>Note for the organisation · optional</Text>
+              <TextInput
+                style={[
+                  s.card,
+                  s.body,
+                  { minHeight: 80, textAlignVertical: "top" },
+                ]}
+                placeholder="Add a drop-off note"
+                placeholderTextColor={c.textHint}
+                multiline
+                maxLength={500}
+                value={notes}
+                onChangeText={setNotes}
+              />
+              <Text style={s.body}>
+                Wait for confirmation before visiting the organisation.
+              </Text>
+            </>
+          )}
+          {stage === "review" && (
+            <>
+              <Text style={s.title}>Ready to send?</Text>
+              <Text style={s.body}>Check the details before you submit.</Text>
+              <View style={s.card}>
+                {summary}
+                <View style={s.rule} />
+                {[
+                  ["Organisation", need.ngo.name],
+                  ["Drop-off", dateLabel],
+                  ["Address", address],
+                  ["Note", notes.trim()],
+                ].map(
+                  ([label, value]) =>
+                    !!value && (
+                      <View style={s.row} key={label}>
+                        <Text style={s.body}>{label}</Text>
+                        <Text
+                          style={[s.label, { flex: 1, textAlign: "right" }]}
+                        >
+                          {value}
+                        </Text>
+                      </View>
+                    ),
+                )}
+              </View>
+              <Text style={s.body}>
+                This is a food pledge. Bring the items once the organisation
+                confirms.
+              </Text>
+            </>
+          )}
+          {stage === "sent" && (
+            <>
+              <Image
+                source={require("../../assets/community.jpg")}
+                style={s.hero}
+              />
+              <Ionicons
+                name="checkmark-circle"
+                size={54}
+                style={{
+                  alignSelf: "center",
+                  marginTop: -48,
+                  backgroundColor: c.background,
+                  borderRadius: 28,
+                }}
+                color={c.primary}
+              />
+              <Text style={[s.title, { textAlign: "center" }]}>
+                Pledge sent!
+              </Text>
+              <Text style={[s.body, { textAlign: "center" }]}>
+                {need.ngo.name} will review your request. Check My activity for
+                confirmation.
+              </Text>
+              <View style={s.card}>
+                {summary}
+                <Text style={s.body}>{dateLabel} · Pending</Text>
+              </View>
+            </>
+          )}
+        </ScrollView>
+        <View style={s.footer}>
+          {!!error && (
+            <Text accessibilityRole="alert" style={{ color: c.error }}>
+              {error}
+            </Text>
+          )}
+          {stage === "sent" ? (
+            <>
+              <Button
+                variant="secondary"
+                label="Back home"
+                onPress={() => router.replace("/(tabs)/home")}
+              />
+              <Button
+                label="View my activity"
+                icon="arrow-forward"
+                onPress={() =>
+                  router.replace({
+                    pathname: "/(tabs)/activity",
+                    params: { show: "active" },
+                  })
+                }
+              />
+            </>
+          ) : (
+            <>
+              {stage === "review" && (
+                <Button
+                  label="Edit details"
+                  variant="secondary"
+                  disabled={mutation.isPending}
+                  onPress={() => change("form")}
+                />
+              )}
+              <Button
+                disabled={!available}
+                loading={mutation.isPending}
+                loadingLabel="Sending…"
+                icon="arrow-forward"
+                label={
+                  !available
+                    ? "No longer accepting pledges"
+                    : stage === "details"
+                      ? "Pledge " + need.itemName
+                      : stage === "form"
+                        ? "Review pledge"
+                        : "Submit pledge"
+                }
+                onPress={() =>
+                  stage === "details" ? change("form") : advance()
+                }
+              />
+            </>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  hero: {
+const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: c.background },
+  header: {
+    flexDirection: "row",
     alignItems: "center",
-    backgroundColor: COLORS.white,
+    justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingVertical: 24,
-    marginBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.grayMd,
-  },
-  iconContainer: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: "#FEF3C7",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 12,
-  },
-  icon: {
-    fontSize: 32,
-  },
-  badges: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: COLORS.black,
-    textAlign: "center",
-    marginBottom: 6,
-  },
-  ngoName: {
-    fontSize: 14,
-    color: COLORS.gray,
-  },
-  section: {
-    backgroundColor: COLORS.white,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    borderRadius: 16,
-    padding: 16,
-    ...SHADOW.card,
-  },
-  sectionTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: COLORS.gray,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-    marginBottom: 12,
-  },
-  progressHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 8,
-  },
-  progressPercent: {
-    fontSize: 16,
-    fontWeight: "bold",
-    color: COLORS.green,
-  },
-  progressBarSpacing: {
-    marginBottom: 10,
-  },
-  progressStats: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  progressStat: {
-    fontSize: 13,
-    color: COLORS.gray,
-  },
-  progressStatBold: {
-    fontWeight: "700",
-    color: COLORS.black,
-  },
-  detailRow: {
-    flexDirection: "row",
-    gap: 12,
     paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.grayLt,
   },
-  detailLabel: {
-    fontSize: 13,
-    color: COLORS.gray,
-    width: 110,
-    fontWeight: "500",
-  },
-  detailValue: {
-    fontSize: 13,
-    color: COLORS.black,
-    flex: 1,
-  },
-  pledgeForm: {
-    gap: 14,
-  },
-  field: {
-    gap: 6,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: "500",
-    color: COLORS.gray,
-  },
-  required: {
-    color: COLORS.red,
-  },
-  input: {
-    backgroundColor: COLORS.background,
-    borderWidth: 1,
-    borderColor: COLORS.grayMd,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    fontSize: 14,
-    color: COLORS.black,
-  },
-  textArea: {
-    height: 80,
-    textAlignVertical: "top",
-  },
-  formButtons: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  flexButton: {
-    flex: 1,
-  },
-  closedBanner: {
-    marginHorizontal: 16,
-    backgroundColor: COLORS.grayLt,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 12,
-  },
-  closedText: {
-    fontSize: 13,
-    color: COLORS.gray,
-    textAlign: "center",
-  },
-  errorState: {
-    flex: 1,
+  back: {
+    backgroundColor: c.surface,
+    borderRadius: 22,
+    width: 42,
+    height: 42,
     alignItems: "center",
     justifyContent: "center",
+    borderColor: c.border,
+    borderWidth: 1,
+  },
+  content: { padding: 20, gap: 19 },
+  hero: { width: "100%", aspectRatio: 1.63, borderRadius: 17 },
+  urgent: {
+    position: "absolute",
+    top: 14,
+    left: 14,
+    backgroundColor: c.surface,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    fontWeight: "600",
+    color: c.text,
+  },
+  title: { fontSize: 31, fontWeight: "700", color: c.text, letterSpacing: -1 },
+  heading: {
+    fontSize: 25,
+    fontWeight: "700",
+    color: c.text,
+    letterSpacing: -0.7,
+  },
+  body: { fontSize: 15, lineHeight: 22, color: c.textSub },
+  label: { fontSize: 15, fontWeight: "600", color: c.text, flexShrink: 1 },
+  link: { color: c.primary, fontWeight: "600", fontSize: 16, flexShrink: 1 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 12,
+    justifyContent: "space-between",
   },
-  errorText: {
-    fontSize: 16,
-    color: COLORS.gray,
+  rule: { height: 1, backgroundColor: c.border },
+  thumb: { width: 74, height: 74, borderRadius: 12 },
+  card: {
+    padding: 15,
+    borderRadius: 14,
+    borderColor: c.border,
+    borderWidth: 1,
+    backgroundColor: c.surface,
+    gap: 18,
   },
-  backLink: {
-    fontSize: 15,
-    color: COLORS.green,
-    fontWeight: "500",
+  step: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.primaryLight,
   },
-  bottomPadding: {
-    height: 40,
+  amount: {
+    textAlign: "right",
+    fontSize: 24,
+    color: c.text,
+    fontWeight: "700",
+    flex: 1,
+    minHeight: 44,
   },
+  footer: { paddingHorizontal: 20, paddingVertical: 10, gap: 9 },
 });
